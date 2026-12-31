@@ -1,0 +1,43 @@
+# Settings for Code Foundry (/cf). Change them through a pull request.
+
+install: "npm ci"
+# Needs the Firebase values in .env. Without them, the build stops with auth/invalid-api-key.
+build: "npm run build"
+# Empty for now: "npm run lint" fails on 37 old errors, and would stop every job before its tests.
+# Set it to "npm run lint" when those errors are fixed.
+lint: ""
+test: "npm test"
+
+# Runs only the given test files, and writes a JUnit report so that every single test is checked.
+# coverage/ is already in .gitignore.
+test_new: "npm test -- --reporter=default --reporter=junit --outputFile.junit=coverage/junit.xml"
+test_new_arg: "{file}"
+test_report: "coverage/junit.xml"
+
+# One person may write both the tests and the code, in separate AI sessions.
+test_author: same_person
+
+# Approved plans and test locks are committed here.
+specs_dir: "docs/specs"
+
+pr_label: ""
+base_branch: "main"
+
+# /cf pr opens a pull request. A person merges it.
+deploy_mode: pr_only
+i_understand_this_bypasses_review: false
+deploy: ""
+
+# Only a person may change these paths.
+protected_paths:
+  - "**/migrations/**"
+  - "**/db/migration/**"
+  - "infra/**"
+  - ".github/workflows/**"
+  - "**/*secret*"
+  - "**/*.pem"
+  - "**/*.key"
+  - "firestore.rules"
+  - "firestore.indexes.json"
+  - "firebase.json"
+  - ".firebaserc"
