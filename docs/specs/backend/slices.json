@@ -1,0 +1,661 @@
+{
+  "requirements": [
+    {
+      "id": "BE_R1",
+      "text": "Yntern gets a backend.",
+      "source": "We need to build a backend for it first"
+    },
+    {
+      "id": "BE_R2",
+      "text": "The frontend and the backend are isolated from each other.",
+      "source": "then let's have frontend and backend isolated"
+    },
+    {
+      "id": "BE_R3",
+      "text": "Yntern stays one Next.js app with one deployment.",
+      "source": "Keep one Next.js app and one deployment."
+    },
+    {
+      "id": "BE_R4",
+      "text": "All server code except the route files is in its own folder, `src/server`. The file `src/proxy.ts` stays in its place, because Next.js needs it there.",
+      "source": "The server code is in its own folder; BE_Q19: all other server code is in `src/server`"
+    },
+    {
+      "id": "BE_R5",
+      "text": "A test keeps the frontend and the server code apart.",
+      "source": "a test keeps the two sides apart"
+    },
+    {
+      "id": "BE_R6",
+      "text": "The work has four PRs, in the order of the slices.",
+      "source": "Split the work into three PRs, in this order; BE_Q1: Four PRs in total."
+    },
+    {
+      "id": "BE_R7",
+      "text": "The app works after each merge. This applies to all four slices.",
+      "source": "The app must work after each merge."
+    },
+    {
+      "id": "BE_R8",
+      "text": "The backend has a sign-in check that finds out who sends a request.",
+      "source": "The sign-in check; Neither checks who sends the request."
+    },
+    {
+      "id": "BE_R9",
+      "text": "The backend knows the roles of an account: candidate, recruiter or both.",
+      "source": "the roles; one Next.js app for candidates and recruiters"
+    },
+    {
+      "id": "BE_R10",
+      "text": "The login page uses the backend and does not use Firestore directly.",
+      "source": "login; The pages for login, registration, profile, jobs, applications and chats use Firestore directly from the browser."
+    },
+    {
+      "id": "BE_R11",
+      "text": "Candidate registration stores the profile through the backend and does not use Firestore directly.",
+      "source": "registration; BE_Q1: Second: candidate registration and the search index."
+    },
+    {
+      "id": "BE_R12",
+      "text": "Recruiter registration stores the profile through the backend and does not use Firestore directly.",
+      "source": "registration; BE_Q1: First: the sign-in check, the roles, login and recruiter registration."
+    },
+    {
+      "id": "BE_R13",
+      "text": "The candidate profile page reads the profile of the signed-in account through the backend.",
+      "source": "The profile, jobs, applications and chats."
+    },
+    {
+      "id": "BE_R14",
+      "text": "The jobs page reads its data through the backend.",
+      "source": "The profile, jobs, applications and chats."
+    },
+    {
+      "id": "BE_R15",
+      "text": "The applications page reads its data through the backend.",
+      "source": "The profile, jobs, applications and chats."
+    },
+    {
+      "id": "BE_R16",
+      "text": "The candidate chat page and the recruiter messages page read the chats through the backend.",
+      "source": "The profile, jobs, applications and chats."
+    },
+    {
+      "id": "BE_R17",
+      "text": "The candidate chat page and the recruiter messages page send messages through the backend.",
+      "source": "The profile, jobs, applications and chats."
+    },
+    {
+      "id": "BE_R18",
+      "text": "The candidate search is part of the backend and checks who sends the request.",
+      "source": "The search; Neither checks who sends the request."
+    },
+    {
+      "id": "BE_R19",
+      "text": "All three Qdrant scripts read `QDRANT_URL` and `QDRANT_API_KEY` from the environment.",
+      "source": "the Qdrant scripts; BE_Q13: Yes. All three scripts read `QDRANT_URL` and `QDRANT_API_KEY` from the environment."
+    },
+    {
+      "id": "BE_R20",
+      "text": "Firestore and Qdrant stay.",
+      "source": "Keep Firestore and Qdrant; BE_Q3: Yes"
+    },
+    {
+      "id": "BE_R21",
+      "text": "The collections and the field names stay the same. The only new fields are the two owner fields of a chat (BE_R47).",
+      "source": "with the same collections and field names; BE_Q3: Yes; BE_Q20: Two new fields on each chat"
+    },
+    {
+      "id": "BE_R22",
+      "text": "Firebase sign-in stays in the browser.",
+      "source": "Keep Firebase sign-in in the browser; BE_Q4: Yes"
+    },
+    {
+      "id": "BE_R23",
+      "text": "The backend checks the ID token of each request with `firebase-admin`. Slice 2 removes `/api/candidates/upsert`, and slice 4 adds the check to `/api/search`.",
+      "source": "The backend checks the ID token of each request with `firebase-admin`; BE_Q4: Yes"
+    },
+    {
+      "id": "BE_R24",
+      "text": "The backend runs on Vercel or a similar host. It reads the Firebase service account key from an environment variable, which the developer adds.",
+      "source": "BE_Q2: On Vercel or a similar host. The developer adds a Firebase service account key as an environment variable."
+    },
+    {
+      "id": "BE_R25",
+      "text": "If a person is not signed in, all candidate and recruiter pages show a message and a link to /login.",
+      "source": "BE_Q5: A message and a link to /login on all candidate and recruiter pages."
+    },
+    {
+      "id": "BE_R26",
+      "text": "If a recruiter registers with Google or GitHub, the page first asks for the company. Then the backend stores the recruiter profile. If the account has no display name, the page also asks for the name.",
+      "source": "BE_Q6: Ask for the company first, and then store the recruiter profile."
+    },
+    {
+      "id": "BE_R27",
+      "text": "If an account with a candidate profile registers again as a candidate, the first profile stays unchanged. The page opens /candidate.",
+      "source": "BE_Q7: A second registration keeps the first profile, changes nothing, and opens the home page."
+    },
+    {
+      "id": "BE_R28",
+      "text": "Each signed-in person sees all applications, as today. A guest sees none.",
+      "source": "BE_Q8: Each signed-in person sees all applications, as today, but guests do not."
+    },
+    {
+      "id": "BE_R29",
+      "text": "Each person sees only their own chats.",
+      "source": "BE_Q9: Each person sees only their own chats."
+    },
+    {
+      "id": "BE_R30",
+      "text": "Only accounts with a recruiter profile can search the candidates. The backend refuses all other requests.",
+      "source": "BE_Q10: Only accounts with a recruiter profile can search."
+    },
+    {
+      "id": "BE_R31",
+      "text": "Login with a password, Google or GitHub uses the same role check. A recruiter sees /recruiter after each type of login.",
+      "source": "BE_Q11: Yes, use the same role check for each type of login: a password, Google and GitHub."
+    },
+    {
+      "id": "BE_R32",
+      "text": "The endpoint `/api/candidates/upsert` is removed.",
+      "source": "BE_Q12: Remove `/api/candidates/upsert` in the PR for candidate registration."
+    },
+    {
+      "id": "BE_R33",
+      "text": "A person replaces the Qdrant key that is in git.",
+      "source": "A person replaces the Qdrant key that is in git."
+    },
+    {
+      "id": "BE_R34",
+      "text": "A person closes `firestore.rules` after the last PR is live.",
+      "source": "A person closes `firestore.rules` after the last PR is live."
+    },
+    {
+      "id": "BE_R35",
+      "text": "No PR of this work changes `firestore.rules`.",
+      "source": "Code Foundry cannot change that file."
+    },
+    {
+      "id": "BE_R36",
+      "text": "Short route files stay in `src/app/api`.",
+      "source": "BE_Q19: Short route files stay in `src/app/api`"
+    },
+    {
+      "id": "BE_R37",
+      "text": "The test that keeps the two sides apart treats `src/app/api` and `src/server` as server code.",
+      "source": "BE_Q19: The test treats both as server code."
+    },
+    {
+      "id": "BE_R38",
+      "text": "If an account with a recruiter profile registers again as a recruiter, the first profile stays unchanged. The page opens /recruiter.",
+      "source": "What happens when an account registers a second time for the same role? BE_Q7: A second registration keeps the first profile, changes nothing, and opens the home page."
+    },
+    {
+      "id": "BE_R39",
+      "text": "The backend updates the search index when it stores a candidate. As today, a candidate without a name is stored, but is not in the search index.",
+      "source": "BE_Q12: The backend updates the search index when it stores a candidate."
+    },
+    {
+      "id": "BE_R40",
+      "text": "If Firebase creates a recruiter account but the backend cannot store the profile, the person can try again on the same page. The page then uses the account that exists and stores the profile.",
+      "source": "BE_Q17: If the person tries again on the same page, use the account that exists and store the profile."
+    },
+    {
+      "id": "BE_R41",
+      "text": "If Firebase creates a candidate account but the backend cannot store the profile, the person can try again on the same page. The page then uses the account that exists and stores the profile.",
+      "source": "BE_Q17: If the person tries again on the same page, use the account that exists and store the profile."
+    },
+    {
+      "id": "BE_R42",
+      "text": "The backend refuses a recruiter registration without a name or without a company. The form also requires `username`, but today nothing stores it. The backend does not check it.",
+      "source": "BE_Q18: Yes, the backend checks the same required fields as the form today."
+    },
+    {
+      "id": "BE_R43",
+      "text": "The backend refuses a candidate registration if a field that the form requires today is empty. These fields are `name`, `username`, `title`, `skills`, `experience_level`, `work_preference`, `country`, `employment_type` and `availability`. BE_R44 gives the exception.",
+      "source": "BE_Q18: Yes, the backend checks the same required fields as the form today."
+    },
+    {
+      "id": "BE_R44",
+      "text": "If a candidate uses Google or GitHub, `name` and `username` can be empty.",
+      "source": "BE_Q18: `name` and `username` can be empty for a candidate who uses Google or GitHub."
+    },
+    {
+      "id": "BE_R45",
+      "text": "If a signed-in account without a recruiter profile opens /register/recruiter, it can get a recruiter profile there. The page uses that account and creates no second one.",
+      "source": "BE_Q16 and BE_Q10: a message and a link to /register/recruiter to a signed-in account without a recruiter profile"
+    },
+    {
+      "id": "BE_R46",
+      "text": "Only a signed-in person can read the jobs.",
+      "source": "BE_Q4: the backend checks the ID token of each request, also for the jobs."
+    },
+    {
+      "id": "BE_R47",
+      "text": "The fields `candidate_user_id` and `recruiter_user_id` hold the two people of a chat. Each field has a Firebase account id.",
+      "source": "BE_Q20: Two new fields on each chat: `candidate_user_id` and `recruiter_user_id`, each with the Firebase account id."
+    },
+    {
+      "id": "BE_R48",
+      "text": "The developer adds the two fields to the existing chats before the chats slice goes live.",
+      "source": "BE_Q20: The developer adds them to the existing chats before the chats slice goes live."
+    },
+    {
+      "id": "BE_R49",
+      "text": "A chat without the two fields is visible to nobody.",
+      "source": "BE_Q20: A chat without them is visible to nobody."
+    },
+    {
+      "id": "BE_R50",
+      "text": "Only the two people of a chat can send messages in it.",
+      "source": "BE_Q15: Only the two people of a chat can send in it."
+    },
+    {
+      "id": "BE_R51",
+      "text": "The candidate of a chat sends as the candidate, and the recruiter of the chat sends as the recruiter. The stored `sender` stays `candidate` or `ai`, and the `time` text stays in the local time of the person.",
+      "source": "BE_Q15: The candidate of the chat sends as the candidate, and the recruiter of the chat sends as the recruiter."
+    },
+    {
+      "id": "BE_R52",
+      "text": "If an account has no chats, the candidate chat page and the recruiter messages page show an empty state. They do not show \"Loading...\" with no end.",
+      "source": "Instruction for this redraft, as a result of BE_Q9: An account with no chats must see an empty state."
+    },
+    {
+      "id": "BE_R53",
+      "text": "All recruiter pages show a message and a link to /register/recruiter to a signed-in account without a recruiter profile.",
+      "source": "BE_Q16: All recruiter pages show a message and a link to /register/recruiter to a signed-in account without a recruiter profile; BE_Q10"
+    },
+    {
+      "id": "BE_R54",
+      "text": "`sync_qdrant.mjs` reads Firestore with `firebase-admin`.",
+      "source": "BE_Q14: Change only `sync_qdrant.mjs` to `firebase-admin`."
+    },
+    {
+      "id": "BE_R55",
+      "text": "`check_firebase.mjs` stays as it is. It stops when a person closes the rules.",
+      "source": "BE_Q14: `check_firebase.mjs` stays as it is, and stops when a person closes the rules."
+    },
+    {
+      "id": "BE_R56",
+      "text": "One account has at most one candidate profile.",
+      "source": "BE_Q7: one account has at most one candidate profile."
+    },
+    {
+      "id": "BE_R57",
+      "text": "The `title` field of a candidate profile stays free text. A candidate can name several job roles in it.",
+      "source": "BE_Q7: this work keeps the `title` text field for that, and adds no list of job roles."
+    },
+    {
+      "id": "BE_R59",
+      "text": "Each application has an owner.",
+      "source": "BE_Q8: A later job adds owners."
+    },
+    {
+      "id": "BE_R60",
+      "text": "The Firebase service account key never goes into git.",
+      "source": "BE_Q2: The key never goes into git."
+    },
+    {
+      "id": "BE_R61",
+      "text": "One account has at most one recruiter profile.",
+      "source": "What happens when an account registers a second time for the same role? BE_Q7"
+    },
+    {
+      "id": "BE_R62",
+      "text": "If the update of the search index fails, the candidate registration still succeeds, as today.",
+      "source": "BE_Q12: The backend updates the search index when it stores a candidate; The app must work after each merge."
+    }
+  ],
+  "slices": [
+    {
+      "id": "1",
+      "title": "The sign-in check, the roles, login and recruiter registration",
+      "check": "BEFORE THIS SLICE GOES LIVE: the developer adds the Firebase service account key as an environment variable. Then call GET /api/me without an ID token. You see 401. Register a new recruiter with the form. You see /recruiter, and the Firebase console shows `auth_user_id`, `name` and `company`. Register another recruiter with Google. The page asks for the company before the profile is stored. Do the same with an account that has no display name. The page also asks for the name. Register the same account again. You see /recruiter, and the first profile is unchanged. Sign in with an account without a recruiter profile and open /register/recruiter. You can get a profile, and Firebase shows no second account. Log in with a password, Google and GitHub. A recruiter always sees /recruiter, and a candidate sees /candidate. In the network tab, login and recruiter registration do not call Firestore. Candidate registration still works as before. Send a registration without `company` to POST /api/recruiters with a valid ID token. You see 400. Fill in the recruiter form, but do not send it. Stop the server, and send the form. You see an error, and Firebase shows the account. Start the server, and send the form again on the same page. The profile is stored, and Firebase shows no second account. Use a private browser window for each change of account.",
+      "requirements": [
+        "BE_R1",
+        "BE_R3",
+        "BE_R6",
+        "BE_R7",
+        "BE_R8",
+        "BE_R9",
+        "BE_R10",
+        "BE_R12",
+        "BE_R20",
+        "BE_R21",
+        "BE_R22",
+        "BE_R23",
+        "BE_R24",
+        "BE_R26",
+        "BE_R31",
+        "BE_R35",
+        "BE_R36",
+        "BE_R38",
+        "BE_R40",
+        "BE_R42",
+        "BE_R45",
+        "BE_R60",
+        "BE_R61"
+      ],
+      "files": [
+        "package.json",
+        "package-lock.json",
+        ".env.example",
+        "README.md",
+        "src/server/firebase/admin.ts",
+        "src/server/http.ts",
+        "src/server/auth.ts",
+        "src/server/auth.test.ts",
+        "src/server/profiles.ts",
+        "src/app/api/me/route.ts",
+        "src/app/api/me/route.test.ts",
+        "src/app/api/recruiters/route.ts",
+        "src/app/api/recruiters/route.test.ts",
+        "src/lib/api.ts",
+        "src/lib/api.test.ts",
+        "src/lib/home-path.ts",
+        "src/lib/home-path.test.ts",
+        "src/lib/sign-up.ts",
+        "src/lib/sign-up.test.ts",
+        "src/app/login/page.tsx",
+        "src/app/register/recruiter/page.tsx"
+      ],
+      "dependsOn": [],
+      "estimatedLines": 435,
+      "sizeReason": "The number is a guess. The developer put these parts in one PR (BE_Q1). Login and recruiter registration both need the sign-in check and the role check, and nobody can check those two alone in the app."
+    },
+    {
+      "id": "2",
+      "title": "Candidate registration and the search index",
+      "check": "Register a new candidate with the form. You see /candidate. The Firebase console shows the profile with the same fields as today. Search for the candidate on /recruiter/discover. The candidate is in the results. Register a candidate with Google and leave `username` empty. The registration works. Register the same account again with a different profession. You see /candidate, and the first profile is unchanged. Send a registration without `skills` to POST /api/candidates with a valid ID token. You see 400, and nothing is stored. Call POST /api/candidates/upsert. You see 404. In the network tab, the registration page does not call Firestore. Fill in the form, but do not send it. Stop the server, and send the form. You see an error, and Firebase shows the account. Start the server, and send the form again on the same page. The profile is stored, and Firebase shows no second account. Use a wrong `QDRANT_API_KEY` in `.env`, and register a candidate. The registration still works.",
+      "requirements": [
+        "BE_R11",
+        "BE_R27",
+        "BE_R32",
+        "BE_R39",
+        "BE_R41",
+        "BE_R43",
+        "BE_R44",
+        "BE_R56",
+        "BE_R57",
+        "BE_R62"
+      ],
+      "files": [
+        "src/server/profiles.ts",
+        "src/server/candidate-index.ts",
+        "src/server/candidate-index.test.ts",
+        "src/app/api/candidates/route.ts",
+        "src/app/api/candidates/route.test.ts",
+        "src/app/api/candidates/upsert/route.ts",
+        "src/app/register/candidate/page.tsx"
+      ],
+      "dependsOn": [
+        "1"
+      ],
+      "estimatedLines": 335,
+      "sizeReason": "The number is a guess."
+    },
+    {
+      "id": "3",
+      "title": "The profile, jobs, applications and chats",
+      "check": "BEFORE THIS SLICE GOES LIVE: the developer adds `candidate_user_id` and `recruiter_user_id` to each existing chat. A chat without them is visible to nobody. Then log in as the candidate of a chat. Open /candidate/profile, /candidate/jobs and /candidate/applications. You see the same data in the same order as today. Open /candidate/chat. You see only your own chats. Send a message and load the page again. The message is there, on the candidate side. Log in as the recruiter of that chat and answer on /recruiter/messages. The answer is on the recruiter side. Log in with an account without chats. Both chat pages show an empty state. Send a message to a chat of other people through the API. The backend refuses it. Open a private browser window, and open any candidate or recruiter page. You see a message and a link to /login. In the network tab, no page calls Firestore. Call GET /api/jobs, /api/applications and /api/chats without an ID token. You see 401. Remove the two fields from a test chat. Nobody sees it. Use a private browser window for each change of account.",
+      "requirements": [
+        "BE_R13",
+        "BE_R14",
+        "BE_R15",
+        "BE_R16",
+        "BE_R17",
+        "BE_R25",
+        "BE_R28",
+        "BE_R29",
+        "BE_R46",
+        "BE_R47",
+        "BE_R48",
+        "BE_R49",
+        "BE_R50",
+        "BE_R51",
+        "BE_R52"
+      ],
+      "files": [
+        "README.md",
+        "src/server/profiles.ts",
+        "src/server/jobs.ts",
+        "src/server/applications.ts",
+        "src/server/chats.ts",
+        "src/app/api/candidates/me/route.ts",
+        "src/app/api/candidates/me/route.test.ts",
+        "src/app/api/jobs/route.ts",
+        "src/app/api/jobs/route.test.ts",
+        "src/app/api/applications/route.ts",
+        "src/app/api/applications/route.test.ts",
+        "src/app/api/chats/route.ts",
+        "src/app/api/chats/route.test.ts",
+        "src/app/api/chats/[chatId]/messages/route.ts",
+        "src/app/api/chats/[chatId]/messages/route.test.ts",
+        "src/components/auth-gate.tsx",
+        "src/components/auth-gate.test.tsx",
+        "src/app/candidate/layout.tsx",
+        "src/app/recruiter/layout.tsx",
+        "src/app/candidate/profile/page.tsx",
+        "src/app/candidate/jobs/page.tsx",
+        "src/app/candidate/applications/page.tsx",
+        "src/app/candidate/chat/page.tsx",
+        "src/app/recruiter/messages/page.tsx"
+      ],
+      "dependsOn": [
+        "2"
+      ],
+      "estimatedLines": 450,
+      "sizeReason": "The number is a guess. The developer put these five pages in one PR. The message for guests must be in the same PR, because the backend refuses guests from this merge. The slice can be smaller only if the chats become a fifth PR."
+    },
+    {
+      "id": "4",
+      "title": "The search, the test that keeps the two sides apart, and the Qdrant scripts",
+      "check": "Call POST /api/search without an ID token. You see 401 and no candidate data. Call it with the token of an account without a recruiter profile. You see 403. Log in with that account and open each recruiter page. You see a message and a link to /register/recruiter. Follow the link and register. The recruiter pages now open. Search on /recruiter/discover and /recruiter/hire. You see results as today. Add `import { getDocs } from \"firebase/firestore\"` to a page and run `npm test`. The test fails and names the file. Do the same with an import from `@/server/auth`, and with an import from `@/app/api/search/route`. The test fails each time. Remove the lines, and the test passes. Run `node --env-file=.env check_qdrant.mjs`. You see the candidates. Run `node --env-file=.env sync_qdrant.mjs`. You see \"Sync complete!\". Search the three Qdrant scripts for a key. You find none. Use a private browser window for each change of account.",
+      "requirements": [
+        "BE_R2",
+        "BE_R4",
+        "BE_R5",
+        "BE_R18",
+        "BE_R19",
+        "BE_R30",
+        "BE_R37",
+        "BE_R53",
+        "BE_R54",
+        "BE_R55"
+      ],
+      "files": [
+        "README.md",
+        ".env.example",
+        "src/app/api/search/route.ts",
+        "src/app/api/search/route.test.ts",
+        "src/server/candidate-search.ts",
+        "src/utils/qdrant/client.ts",
+        "src/utils/qdrant/client.test.ts",
+        "src/server/qdrant/client.ts",
+        "src/server/qdrant/client.test.ts",
+        "src/server/candidate-index.ts",
+        "src/server/candidate-index.test.ts",
+        "src/utils/firebase/client.ts",
+        "src/components/auth-gate.tsx",
+        "src/components/auth-gate.test.tsx",
+        "src/app/recruiter/layout.tsx",
+        "src/app/recruiter/discover/page.tsx",
+        "src/app/recruiter/hire/page.tsx",
+        "src/architecture.test.ts",
+        "sync_qdrant.mjs",
+        "check_qdrant.mjs",
+        "test_qdrant_upsert.mjs"
+      ],
+      "dependsOn": [
+        "3"
+      ],
+      "estimatedLines": 300,
+      "sizeReason": "The number is a guess."
+    }
+  ],
+  "notNow": [
+    {
+      "requirement": "BE_R33",
+      "reason": "The spec puts this outside the work. A person must do it in Qdrant. The old key stays in the git history, so a code change does not solve it. The new key must also go into the environment of the host."
+    },
+    {
+      "requirement": "BE_R34",
+      "reason": "The spec puts this outside the work, and the file is protected. If a person closes the rules before the last PR is live, pages that still use Firestore directly stop."
+    },
+    {
+      "requirement": "BE_R59",
+      "reason": "The developer decided in BE_Q8 that a later job adds owners. Until then, each signed-in person sees all applications."
+    }
+  ],
+  "qaLog": [
+    {
+      "topic": "BE_Q1: Does the first PR stay one PR, or does it become two?",
+      "resolution": "Two PRs. First: the sign-in check, the roles, login and recruiter registration. Second: candidate registration and the search index. Four PRs in total."
+    },
+    {
+      "topic": "BE_Q2: Where does the app run in production, and can we create a Firebase service account for it?",
+      "resolution": "On Vercel or a similar host. The developer adds a Firebase service account key as an environment variable. The key never goes into git."
+    },
+    {
+      "topic": "BE_Q3: Do we keep Firestore and Qdrant, with the same collections and field names?",
+      "resolution": "Yes, keep Firestore and Qdrant, with the same collections and field names."
+    },
+    {
+      "topic": "BE_Q4: Does Firebase sign-in stay in the browser, and does the backend check the ID token of each request with `firebase-admin`?",
+      "resolution": "Yes. Firebase sign-in stays in the browser, and the backend checks the ID token of each request, also for the jobs."
+    },
+    {
+      "topic": "BE_Q6: What do we store when a recruiter registers with Google or GitHub?",
+      "resolution": "Ask for the company first, and then store the recruiter profile."
+    },
+    {
+      "topic": "BE_Q11: Does login with Google or GitHub open /recruiter for a recruiter?",
+      "resolution": "Yes, use the same role check for each type of login: a password, Google and GitHub."
+    },
+    {
+      "topic": "BE_Q17: What happens when Firebase creates the account, but the backend cannot store the profile?",
+      "resolution": "If the person tries again on the same page, use the account that exists and store the profile."
+    },
+    {
+      "topic": "BE_Q7: What happens when an account registers a second time for the same role?",
+      "resolution": "The developer's words: \"a candidate will create only one account. In the same candidate account, he can mention that he is a frontend developer and as well as React developer. So, a single candidate would never need to create two different accounts.\" Result: one account has at most one candidate profile. A second registration keeps the first profile, changes nothing, and opens the home page. A candidate can name several job roles in the one profile. To be confirmed at the approval of the split: this work keeps the `title` text field for that, and adds no list of job roles."
+    },
+    {
+      "topic": "BE_Q5: What does a person see on the candidate and recruiter pages without sign-in?",
+      "resolution": "A message and a link to /login on all candidate and recruiter pages."
+    },
+    {
+      "topic": "BE_Q8: Who can read the applications?",
+      "resolution": "Each signed-in person sees all applications, as today, but guests do not. A later job adds owners."
+    },
+    {
+      "topic": "BE_Q9: Who can read the chats?",
+      "resolution": "Each person sees only their own chats. The developer first adds an owner to the existing documents."
+    },
+    {
+      "topic": "BE_Q10: Who can search the candidates, and what do refused people see?",
+      "resolution": "Only accounts with a recruiter profile can search. The pages show a message and a link to /register/recruiter to all other accounts."
+    },
+    {
+      "topic": "BE_Q20: Which fields hold the owners of a chat?",
+      "resolution": "Two new fields on each chat: `candidate_user_id` and `recruiter_user_id`, each with the Firebase account id. The developer adds them to the existing chats before the chats slice goes live. A chat without them is visible to nobody."
+    },
+    {
+      "topic": "BE_Q15: Who can send a chat message as the recruiter?",
+      "resolution": "Only the two people of a chat can send in it. The candidate of the chat sends as the candidate, and the recruiter of the chat sends as the recruiter."
+    },
+    {
+      "topic": "BE_Q16: What does a signed-in candidate see on the recruiter pages?",
+      "resolution": "All recruiter pages show a message and a link to /register/recruiter to a signed-in account without a recruiter profile."
+    },
+    {
+      "topic": "BE_Q12: Do we remove the public endpoint `/api/candidates/upsert`?",
+      "resolution": "Remove `/api/candidates/upsert` in the PR for candidate registration. The backend updates the search index when it stores a candidate."
+    },
+    {
+      "topic": "BE_Q14: Must `sync_qdrant.mjs` continue to work after a person closes `firestore.rules`?",
+      "resolution": "Change only `sync_qdrant.mjs` to `firebase-admin`. `check_firebase.mjs` stays as it is, and stops when a person closes the rules."
+    },
+    {
+      "topic": "BE_Q18: Does the backend check the fields of a registration?",
+      "resolution": "Yes, the backend checks the same required fields as the form today. `name` and `username` can be empty for a candidate who uses Google or GitHub."
+    },
+    {
+      "topic": "BE_Q19: Can the route files stay in `src/app/api`, outside the server folder?",
+      "resolution": "Yes. Short route files stay in `src/app/api`, and all other server code is in `src/server`. The test treats both as server code."
+    },
+    {
+      "topic": "BE_Q13: Do the three Qdrant scripts read their key from the environment?",
+      "resolution": "Yes. All three scripts read `QDRANT_URL` and `QDRANT_API_KEY` from the environment."
+    }
+  ],
+  "specEdits": [
+    {
+      "old": "- Split the work into three PRs, in this order. The app must work after each merge.\n  1. The sign-in check, the roles, login and registration.\n  2. The profile, jobs, applications and chats.\n  3. The search, the test that keeps the two sides apart, and the Qdrant scripts.",
+      "new": "- Split the work into four PRs, in this order. The app must work after each merge.\n  1. The sign-in check, the roles, login and recruiter registration.\n  2. Candidate registration and the search index.\n  3. The profile, jobs, applications and chats.\n  4. The search, the test that keeps the two sides apart, and the Qdrant scripts.",
+      "why": "BE_Q1: the first PR was too large."
+    },
+    {
+      "old": "## Proposed, and not yet confirmed",
+      "new": "## Also decided",
+      "why": "BE_Q3 and BE_Q4: the developer confirmed both proposals."
+    },
+    {
+      "old": "- Keep Firestore and Qdrant, with the same collections and field names.",
+      "new": "- Keep Firestore and Qdrant, with the same collections and field names. The only new fields are `candidate_user_id` and `recruiter_user_id` on a chat.",
+      "why": "BE_Q3 and BE_Q20."
+    },
+    {
+      "old": "## Open questions",
+      "new": "## Answers of the developer",
+      "why": "All questions have an answer."
+    },
+    {
+      "old": "- Where does the app run in production, and can we create a Firebase service account for it?",
+      "new": "- The app runs on Vercel or a similar host. The developer adds a Firebase service account key as an environment variable. The key never goes into git.",
+      "why": "BE_Q2."
+    },
+    {
+      "old": "- What does a person see on the candidate and recruiter pages without sign-in?",
+      "new": "- Without sign-in, all candidate and recruiter pages show a message and a link to /login.\n- All recruiter pages show a message and a link to /register/recruiter to a signed-in account without a recruiter profile.",
+      "why": "BE_Q5 and BE_Q16."
+    },
+    {
+      "old": "- What do we store when a recruiter registers with Google or GitHub? Today we store no profile.",
+      "new": "- When a recruiter registers with Google or GitHub, the page asks for the company first. If the account has no display name, the page also asks for the name. Then the backend stores the profile.\n- The backend checks the same required fields as the form today, but not the `username` of a recruiter, because nothing stores it. `name` and `username` can be empty for a candidate who uses Google or GitHub.\n- If the backend cannot store a profile, a new try on the same page uses the account that exists.\n- A signed-in account without a recruiter profile can get one on /register/recruiter. The page creates no second account.",
+      "why": "BE_Q6, BE_Q17 and BE_Q18."
+    },
+    {
+      "old": "- What happens when an account registers a second time for the same role?",
+      "new": "- One account has at most one profile for each role. A second registration keeps the first profile, changes nothing, and opens the home page. A candidate can name several job roles in the text field `title`.",
+      "why": "BE_Q7."
+    },
+    {
+      "old": "- Who can read the applications and the chats? Today everyone can read all of them.",
+      "new": "- Each signed-in person can read all applications. A later job adds owners.\n- Only the two people of a chat can read it and send in it, each as their own side. The fields `candidate_user_id` and `recruiter_user_id` hold their Firebase account ids. The developer adds them to the existing chats before PR 3 goes live. A chat without them is visible to nobody.\n- An account without chats sees an empty state on both chat pages.",
+      "why": "BE_Q8, BE_Q9, BE_Q15 and BE_Q20."
+    },
+    {
+      "old": "- Who can search the candidates? Today every visitor can.",
+      "new": "- Only accounts with a recruiter profile can search the candidates.",
+      "why": "BE_Q10."
+    },
+    {
+      "old": "- Does login with Google or GitHub open /recruiter for a recruiter? Today it always opens /candidate.",
+      "new": "- Each type of login uses the same role check. A recruiter sees /recruiter.",
+      "why": "BE_Q11."
+    },
+    {
+      "old": "- Do we remove the public endpoint `/api/candidates/upsert`? The backend can update the search index itself.",
+      "new": "- PR 2 removes the public endpoint `/api/candidates/upsert`. The backend updates the search index when it stores a candidate. If that update fails, the registration still succeeds. As today, a candidate without a name is stored, but is not in the search index.",
+      "why": "BE_Q12."
+    },
+    {
+      "old": "- Do the three Qdrant scripts read their key from the environment? Today the key is in the code.",
+      "new": "- The three Qdrant scripts read `QDRANT_URL` and `QDRANT_API_KEY` from the environment. `sync_qdrant.mjs` reads Firestore with `firebase-admin`. `check_firebase.mjs` stays as it is.\n- Short route files stay in `src/app/api`. All other server code is in `src/server`. The test treats both as server code.",
+      "why": "BE_Q13, BE_Q14 and BE_Q19."
+    }
+  ],
+  "status": "approved",
+  "title": "Build a backend and isolate it from the frontend"
+}
