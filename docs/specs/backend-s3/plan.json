@@ -1,0 +1,1027 @@
+{
+  "title": "The profile, jobs, applications and chats",
+  "source": "file",
+  "sourceRef": "docs/specs/backend/spec.md",
+  "approach": "We add five endpoints and move five pages to them. The endpoints are `GET /api/candidates/me`, `GET /api/jobs`, `GET /api/applications`, `GET /api/chats` and `POST /api/chats/{chatId}/messages`. Each route file is short and calls `requireUser` first. The Firestore code is in `src/server/profiles.ts`, `jobs.ts`, `applications.ts` and `chats.ts`. The queries keep the order of today, and each one uses only one field, so they need no new index. The two chat pages tell the backend which side they show: `candidate` or `recruiter`. The backend searches for the account id in the owner field of that side. Before it stores a message, it checks that the account is the person on that side. The browser gives the `time` text, because only the browser knows the local time. The backend sets `sender` and `created_at`. `route` in `src/server/http.ts` now also passes the second argument of Next.js, which has the chat id. The calls with one argument stay valid, so the locked tests do not change. In the browser, one hook, `useApi`, reads the data for all five pages. It gives the data, the error and a function for a new try. `AuthGate` is in both layouts, around the page content. It shows a page only to a signed-in person. `PageMessage` shows the message for guests, the empty states and the errors. No chat is live today: each page reads one time when it opens, and this stays. This PR adds no recruiter role check and does not change `/api/search`, because both belong to slice 4. `src/utils/firebase/client.ts` still exports `db` until slice 4.",
+  "flows": [
+    {
+      "title": "A person opens a candidate or recruiter page",
+      "steps": [
+        {
+          "id": "open",
+          "text": "The layout waits until Firebase knows if the person is signed in",
+          "new": true,
+          "next": [
+            "signedIn"
+          ]
+        },
+        {
+          "id": "signedIn",
+          "text": "Is the person signed in?",
+          "new": true,
+          "next": [
+            {
+              "to": "page",
+              "when": "yes"
+            },
+            {
+              "to": "guest",
+              "when": "no"
+            }
+          ]
+        },
+        {
+          "id": "guest",
+          "text": "Show a message and a link to /login",
+          "new": true
+        },
+        {
+          "id": "page",
+          "text": "Show the page. If it needs data, it calls the backend with the ID token",
+          "new": true,
+          "next": [
+            "answer"
+          ]
+        },
+        {
+          "id": "answer",
+          "text": "Does the backend give the data?",
+          "new": true,
+          "next": [
+            {
+              "to": "data",
+              "when": "yes"
+            },
+            {
+              "to": "error",
+              "when": "no"
+            }
+          ]
+        },
+        {
+          "id": "data",
+          "text": "Show the data, or the empty state"
+        },
+        {
+          "id": "error",
+          "text": "Show the error and the button Try again",
+          "new": true,
+          "next": [
+            "page"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The backend gives the chats",
+      "steps": [
+        {
+          "id": "ask",
+          "text": "A chat page asks for the chats of its side",
+          "new": true,
+          "next": [
+            "token"
+          ]
+        },
+        {
+          "id": "token",
+          "text": "Is the ID token valid?",
+          "new": true,
+          "next": [
+            {
+              "to": "refuse",
+              "when": "no"
+            },
+            {
+              "to": "side",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "side",
+          "text": "Is the side candidate or recruiter?",
+          "new": true,
+          "next": [
+            {
+              "to": "bad",
+              "when": "no"
+            },
+            {
+              "to": "find",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "find",
+          "text": "Find the chats with the account id in the owner field of this side",
+          "new": true,
+          "next": [
+            "complete"
+          ]
+        },
+        {
+          "id": "complete",
+          "text": "Does the chat have both owner fields?",
+          "new": true,
+          "next": [
+            {
+              "to": "hide",
+              "when": "no"
+            },
+            {
+              "to": "give",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "hide",
+          "text": "Leave this chat out of the answer",
+          "new": true
+        },
+        {
+          "id": "give",
+          "text": "Give the chat with its messages, oldest message first",
+          "new": true
+        },
+        {
+          "id": "bad",
+          "text": "Answer 400",
+          "new": true
+        },
+        {
+          "id": "refuse",
+          "text": "Answer 401",
+          "new": true
+        }
+      ]
+    },
+    {
+      "title": "A person sends a message",
+      "steps": [
+        {
+          "id": "send",
+          "text": "The page sends the side, the text and the local time",
+          "new": true,
+          "next": [
+            "token"
+          ]
+        },
+        {
+          "id": "token",
+          "text": "Is the ID token valid?",
+          "new": true,
+          "next": [
+            {
+              "to": "refuse",
+              "when": "no"
+            },
+            {
+              "to": "body",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "body",
+          "text": "Are the side, the text and the time correct?",
+          "new": true,
+          "next": [
+            {
+              "to": "bad",
+              "when": "no"
+            },
+            {
+              "to": "owner",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "owner",
+          "text": "Is the account the person on this side of a complete chat?",
+          "new": true,
+          "next": [
+            {
+              "to": "notFound",
+              "when": "no"
+            },
+            {
+              "to": "store",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "store",
+          "text": "Store the message with the sender of this side and answer 201",
+          "new": true,
+          "next": [
+            "show"
+          ]
+        },
+        {
+          "id": "show",
+          "text": "The page adds the message and empties the text field"
+        },
+        {
+          "id": "notFound",
+          "text": "Store nothing and answer 404",
+          "new": true
+        },
+        {
+          "id": "bad",
+          "text": "Store nothing and answer 400",
+          "new": true
+        },
+        {
+          "id": "refuse",
+          "text": "Store nothing and answer 401",
+          "new": true
+        }
+      ]
+    }
+  ],
+  "filesToTouch": [
+    "README.md",
+    "src/server/http.ts",
+    "src/server/profiles.ts",
+    "src/server/jobs.ts",
+    "src/server/applications.ts",
+    "src/server/chats.ts",
+    "src/app/api/candidates/me/route.ts",
+    "src/app/api/candidates/me/route.test.ts",
+    "src/app/api/jobs/route.ts",
+    "src/app/api/jobs/route.test.ts",
+    "src/app/api/applications/route.ts",
+    "src/app/api/applications/route.test.ts",
+    "src/app/api/chats/route.ts",
+    "src/app/api/chats/route.test.ts",
+    "src/app/api/chats/[chatId]/messages/route.ts",
+    "src/app/api/chats/[chatId]/messages/route.test.ts",
+    "src/lib/hooks/use-api.ts",
+    "src/components/page-message.tsx",
+    "src/components/auth-gate.tsx",
+    "src/components/auth-gate.test.tsx",
+    "src/app/data-pages.test.tsx",
+    "src/app/candidate/layout.tsx",
+    "src/app/recruiter/layout.tsx",
+    "src/app/candidate/profile/page.tsx",
+    "src/app/candidate/jobs/page.tsx",
+    "src/app/candidate/applications/page.tsx",
+    "src/app/candidate/chat/page.tsx",
+    "src/app/recruiter/messages/page.tsx"
+  ],
+  "interfaces": [
+    "GET /api/candidates/me -> 200 { profile: object | null }, 401 or 500 { error: string }. The profile has all stored fields except auth_user_id and created_at.",
+    "GET /api/jobs -> 200 { jobs: [{ docId, ...stored fields }] }, 401 or 500 { error: string }",
+    "GET /api/applications -> 200 { applications: [{ ...stored fields, id }] }, 401 or 500 { error: string }. The id is the document id.",
+    "GET /api/chats?side=candidate|recruiter -> 200 { chats: [{ id, company, role, initials, candidateName, status, messages: [{ sender, text, time, created_at }] }] }, 400, 401 or 500 { error: string }. A field that the chat document does not have is not in the answer.",
+    "POST /api/chats/{chatId}/messages with { side: \"candidate\" | \"recruiter\", text: string, time: string } -> 201 { message: { sender, text, time, created_at } }, 400, 401, 404 or 500 { error: string }. The order of the checks is 401, 400, 404.",
+    "src/app/api/chats/[chatId]/messages/route.ts: POST(request: Request, context: { params: Promise<{ chatId: string }> }) -> Promise<Response>",
+    "src/server/http.ts: route<Args extends unknown[]>(handler: (request: Request, ...args: Args) => Promise<Response>) -> (request: Request, ...args: Args) => Promise<Response>",
+    "src/server/profiles.ts: getCandidate(uid: string) -> Promise<Record<string, unknown> | null>",
+    "src/server/jobs.ts: listJobs(); src/server/applications.ts: listApplications(); src/server/chats.ts: listChats(uid, side) and addMessage(uid, chatId, { side, text, time })",
+    "Firestore calls that the new code may use, so that the tests can have a fake: collection(\"candidates\").where(\"auth_user_id\", \"==\", uid).limit(1).get(), collection(\"jobs\").orderBy(\"id\").get(), collection(\"applications\").orderBy(\"created_at\", \"desc\").get(), collection(\"chats\").where(\"candidate_user_id\" or \"recruiter_user_id\", \"==\", uid).get(). Each gives { empty, docs: [{ id, data() }] }.",
+    "More Firestore calls for the chats: collection(\"chats\").doc(chatId).get() -> { exists, data() }, collection(\"chats\").doc(chatId).collection(\"messages\").orderBy(\"created_at\").get() -> { docs }, and collection(\"chats\").doc(chatId).collection(\"messages\").add(data).",
+    "src/lib/hooks/use-api.ts: useApi<T>(path: string) -> { data: T | undefined, error: string, retry: () => void }. While it loads, data is undefined and error is empty. Page tests replace this module with vi.mock.",
+    "The pages call useApi with these paths: /api/candidates/me, /api/jobs, /api/applications, /api/chats?side=candidate and /api/chats?side=recruiter. They do not import @/utils/firebase/client directly.",
+    "src/components/auth-gate.tsx: AuthGate({ children }). It uses useAuth of @/lib/hooks/useAuth.",
+    "src/components/page-message.tsx: PageMessage({ text: string, link?: { href: string, label: string }, onRetry?: () => void })",
+    "Texts for guests: `Log in to continue.` with the link `Go to Login` to /login. Empty states: `You have no conversations yet.` on /candidate/chat and `You have no messages yet.` on /recruiter/messages.",
+    "The tests for components use renderToStaticMarkup of react-dom/server in the node environment. They replace useAuth, useApi and next/navigation with vi.mock."
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "YB3_AC1",
+      "rule": "The five pages read and send their data only through the backend.",
+      "example": "A candidate opens /candidate/jobs. The network tab shows `GET /api/jobs` and no call to Firestore.",
+      "notAllowed": "A call to Firestore from one of the five pages. A change to `firestore.rules` or `firestore.indexes.json`.",
+      "requirements": [
+        "BE_R13",
+        "BE_R14",
+        "BE_R15",
+        "BE_R16",
+        "BE_R17"
+      ],
+      "waived": "No automatic test. A person checks this rule by hand before the merge."
+    },
+    {
+      "id": "YB3_AC2",
+      "rule": "Each of the five endpoints checks the ID token first. If the token is missing or not valid, the answer is 401. The account id comes only from the token.",
+      "example": "`GET /api/jobs` without the header `Authorization` gives 401 and `{ error }`. The backend does not read Firestore.",
+      "notAllowed": "Jobs, applications or chats for a guest. A read of Firestore before the check.",
+      "requirements": [
+        "BE_R46",
+        "BE_R28",
+        "BE_R29",
+        "BE_R50"
+      ]
+    },
+    {
+      "id": "YB3_AC3",
+      "rule": "`GET /api/candidates/me` gives the candidate profile of the signed-in account. The profile page shows the same data as today.",
+      "example": "`u1` has a profile with the title `Designer`. The answer has `profile.title` `Designer`, and the page shows `Designer · Yntern`.",
+      "notAllowed": "The profile of another account. The fields `auth_user_id` or `created_at` in the answer.",
+      "requirements": [
+        "BE_R13"
+      ]
+    },
+    {
+      "id": "YB3_AC4",
+      "rule": "If the account has no candidate profile, the backend answers 200 with `profile` null. The profile page shows a message and a link to /register/candidate.",
+      "example": "A recruiter without a candidate profile opens /candidate/profile. The page shows `You have no candidate profile yet.` and the link.",
+      "notAllowed": "A 404 or a 500 for an account without a profile. The text `Open to Work` for a person without a profile.",
+      "requirements": [
+        "BE_R13"
+      ]
+    },
+    {
+      "id": "YB3_AC5",
+      "rule": "`GET /api/jobs` gives all jobs with all their fields, in ascending order of the field `id`. Each signed-in account can read them.",
+      "example": "The jobs have the `id` values 2, 10 and 1. The page shows them in the order 1, 2, 10.",
+      "notAllowed": "A missing field, a changed value or a limit on the number of jobs.",
+      "requirements": [
+        "BE_R14",
+        "BE_R46"
+      ]
+    },
+    {
+      "id": "YB3_AC6",
+      "rule": "`GET /api/applications` gives all applications to each signed-in account, the newest `created_at` first. The `id` is the document id.",
+      "example": "The applications are from `2026-01-01T00:00:00.000Z` and `2026-02-01T00:00:00.000Z`. The application of February is first.",
+      "notAllowed": "A filter for the account. An application for a guest.",
+      "requirements": [
+        "BE_R15",
+        "BE_R28"
+      ]
+    },
+    {
+      "id": "YB3_AC7",
+      "rule": "Each chat page shows only the chats in which the account is the person on that side. The chats are in the order of their document ids. The oldest message is first.",
+      "example": "The chat `c1` has `candidate_user_id` `u1` and `recruiter_user_id` `u2`. `u1` sees it on /candidate/chat, and `u2` sees it on /recruiter/messages.",
+      "notAllowed": "A chat of other people. The ids of the two people in the answer.",
+      "requirements": [
+        "BE_R16",
+        "BE_R29",
+        "BE_R47"
+      ]
+    },
+    {
+      "id": "YB3_AC8",
+      "rule": "If one or both of the fields `candidate_user_id` and `recruiter_user_id` are missing or empty, nobody can see the chat or send in it.",
+      "example": "The chat `c2` has only `candidate_user_id` `u1`. `u1` does not see `c2`, and a message of `u1` to `c2` gives 404.",
+      "notAllowed": "An incomplete chat in an answer. A 500 because a field is missing.",
+      "requirements": [
+        "BE_R47",
+        "BE_R49"
+      ]
+    },
+    {
+      "id": "YB3_AC9",
+      "rule": "The backend stores a message with `sender`, `text`, `time` and `created_at`. The candidate sends as `candidate`, and the recruiter sends as `ai`. The `time` text comes from the browser. The backend sets `created_at` as ISO text.",
+      "example": "`u1` sends `Hello` at `04:05 PM` in `c1`. The message has `sender` `candidate`, `text` `Hello` and `time` `04:05 PM`. The answer is 201.",
+      "notAllowed": "A new field, or a different value in `sender`. The local time of the server in `time`. A `sender` or a `created_at` from the body.",
+      "requirements": [
+        "BE_R17",
+        "BE_R51"
+      ]
+    },
+    {
+      "id": "YB3_AC10",
+      "rule": "Only the two people of a chat can send in it, each only as their own side. For all other accounts, the answer is 404. The answer is the same if the chat does not exist.",
+      "example": "`u3` sends a message to `c1`. The answer is 404, and the backend stores nothing.",
+      "notAllowed": "A stored message of a person who is not in the chat. A candidate who sends as the recruiter.",
+      "requirements": [
+        "BE_R50",
+        "BE_R51"
+      ]
+    },
+    {
+      "id": "YB3_AC11",
+      "rule": "The backend refuses a message with an empty `text`, an empty `time` or a wrong `side`. A text with only spaces is empty. All other texts are stored exactly as typed.",
+      "example": "`u1` sends three spaces in `c1`. The answer is 400, and nothing is stored.",
+      "notAllowed": "A 500 for a body that is not correct. An empty message in a chat.",
+      "requirements": [
+        "BE_R17"
+      ]
+    },
+    {
+      "id": "YB3_AC12",
+      "rule": "If a person is not signed in, all candidate and recruiter pages show a message and a link to /login. Until Firebase knows the answer, the page shows neither the content nor the message.",
+      "example": "A guest opens /recruiter/discover. The page shows `Log in to continue.` and the link `Go to Login`. The menu stays visible.",
+      "notAllowed": "The page content for a guest. A short view of the message for a signed-in person. A recruiter role check in this PR.",
+      "requirements": [
+        "BE_R25"
+      ]
+    },
+    {
+      "id": "YB3_AC13",
+      "rule": "If the account has no chats, both chat pages show an empty state.",
+      "example": "`u3` has no chats and opens /candidate/chat. The page shows `You have no conversations yet.`",
+      "notAllowed": "`Loading conversations...` or `Loading messages...` after the answer of the backend. The empty state while the page loads or after an error.",
+      "requirements": [
+        "BE_R52"
+      ]
+    },
+    {
+      "id": "YB3_AC14",
+      "rule": "If the backend cannot give the data, each of the five pages shows the error and the button `Try again`. If a message cannot be sent, the chat page shows the error and keeps the text.",
+      "example": "The server is stopped. /candidate/jobs shows `Cannot reach the server. Try again.` and not `No matches found`.",
+      "notAllowed": "An empty list or an endless loading text after an error. The internal text of an error in the answer. A lost message text.",
+      "requirements": [
+        "BE_R13",
+        "BE_R14",
+        "BE_R15",
+        "BE_R16",
+        "BE_R17"
+      ]
+    },
+    {
+      "id": "YB3_AC15",
+      "rule": "There are no chats in the database, so no old chat needs the two fields. The app cannot create a chat. The README says how a person adds one by hand with both fields.",
+      "example": "The developer adds the document `chats/test-1` in the Firebase console. It has `candidate_user_id` and `recruiter_user_id` as texts with the User UID values of two test accounts.",
+      "notAllowed": "A function in the app that creates a chat. Code that guesses the two people from `candidateName` or `company`.",
+      "requirements": [
+        "BE_R47",
+        "BE_R48"
+      ],
+      "waived": "No automatic test. A person checks this rule by hand before the merge."
+    },
+    {
+      "id": "YB3_AC16",
+      "rule": "The candidate menu shows the display name and the initials of the signed-in account. The candidate chat shows the same initials at each message of the candidate. If the display name is missing or has only spaces, the name is `Candidate` and the initials are `C`. The menu also shows `Candidate` and `C` to a guest, and while Firebase does not know yet if the person is signed in.",
+      "example": "The account has the display name `Asha Rao`. The menu shows `Asha Rao` and `AR`, and the candidate chat shows `AR`.",
+      "notAllowed": "The fixed texts `Pavan Kumar` or `PK`. An empty name or empty initials. A change to the recruiter menu.",
+      "requirements": []
+    }
+  ],
+  "testCases": [
+    {
+      "id": "YB3_T1",
+      "criterion": "YB3_AC1",
+      "given": "Manual check: a signed-in account with a candidate profile and a chat, and the network tab is open.",
+      "when": "The person opens the five pages and sends a message on each chat page that shows the chat.",
+      "then": "The pages call only the backend. There is no call to Firestore.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB3_T2",
+      "criterion": "YB3_AC2",
+      "given": "A request without the header `Authorization`. The test does this for each of the five endpoints.",
+      "when": "The request calls the endpoint.",
+      "then": "The answer is 401 with `error`. The backend does not use Firestore.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T3",
+      "criterion": "YB3_AC2",
+      "given": "`firebase-admin` refuses the token because it is expired. The test does this for each of the five endpoints.",
+      "when": "The request calls the endpoint.",
+      "then": "The answer is 401, and it contains no data.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T4",
+      "criterion": "YB3_AC3",
+      "given": "`u1` and `u2` each have a candidate profile. The profile of `u1` has a random document id.",
+      "when": "`u1` calls `GET /api/candidates/me`.",
+      "then": "The answer is 200 with the stored fields of `u1`. It has no `auth_user_id` and no `created_at`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T5",
+      "criterion": "YB3_AC3",
+      "given": "The backend gives a profile with the name `Asha Rao` and the title `Designer`.",
+      "when": "The profile page shows this data.",
+      "then": "The page contains `Asha Rao` and `Designer`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T6",
+      "criterion": "YB3_AC3",
+      "given": "An old profile has a name, but no `languages`, `relocation` or `initials`.",
+      "when": "The profile page shows this data.",
+      "then": "The page does not stop. It shows `No languages added yet`, `Not willing to relocate` and initials from the name.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T7",
+      "criterion": "YB3_AC4",
+      "given": "`u1` has only a recruiter profile.",
+      "when": "`u1` calls `GET /api/candidates/me`.",
+      "then": "The answer is 200 with `profile` null.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T8",
+      "criterion": "YB3_AC4",
+      "given": "The backend gives `profile` null.",
+      "when": "The profile page shows the answer.",
+      "then": "The page has a message and a link to /register/candidate. It does not contain `Open to Work`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T9",
+      "criterion": "YB3_AC5",
+      "given": "Three jobs have the `id` values 2, 10 and 1. The account has no profile.",
+      "when": "The account calls `GET /api/jobs`.",
+      "then": "The answer is 200 with the jobs 1, 2 and 10 in this order. Each job has its `docId` and all stored fields.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T10",
+      "criterion": "YB3_AC5",
+      "given": "There are no jobs.",
+      "when": "The account calls `GET /api/jobs`.",
+      "then": "The answer is 200 with an empty list.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T11",
+      "criterion": "YB3_AC6",
+      "given": "Two applications are from January and February 2026. `u1` and `u2` are two accounts.",
+      "when": "Each account calls `GET /api/applications`.",
+      "then": "Both answers have the two applications, with February first. Each `id` is the document id.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T12",
+      "criterion": "YB3_AC6",
+      "given": "An application document also has a field `id` with the value `old`.",
+      "when": "An account calls `GET /api/applications`.",
+      "then": "The `id` in the answer is the document id, as on the page today.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T13",
+      "criterion": "YB3_AC6",
+      "given": "Manual check: the page before this PR and the page after this PR, with the same data.",
+      "when": "A person compares /candidate/jobs, /candidate/applications and /candidate/profile.",
+      "then": "The data and the order are the same.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB3_T14",
+      "criterion": "YB3_AC7",
+      "given": "`c1` belongs to `u1` and `u2`. `c3` belongs to `u3` and `u4`.",
+      "when": "`u1` asks for the side `candidate`, and `u2` asks for the side `recruiter`.",
+      "then": "Each answer has only `c1`. No answer has the ids of the two people.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T15",
+      "criterion": "YB3_AC7",
+      "given": "`u1` is the candidate of `c1` and the recruiter of `c4`.",
+      "when": "`u1` asks for each side.",
+      "then": "The side `candidate` gives only `c1`. The side `recruiter` gives only `c4`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T16",
+      "criterion": "YB3_AC7",
+      "given": "`c1` has three messages with different `created_at` values.",
+      "when": "`u1` asks for the side `candidate`.",
+      "then": "The oldest message is first. Each message has `sender`, `text`, `time` and `created_at`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T17",
+      "criterion": "YB3_AC7",
+      "given": "The `side` is missing, or it is `admin`.",
+      "when": "`u1` calls `GET /api/chats`.",
+      "then": "The answer is 400 with `error`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T18",
+      "criterion": "YB3_AC7",
+      "given": "The backend gives one chat with one message of `candidate` and one message of `ai`.",
+      "when": "Each chat page shows this data.",
+      "then": "Both texts are on the page. /candidate/chat shows the company, and /recruiter/messages shows the candidate name.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T19",
+      "criterion": "YB3_AC8",
+      "given": "One chat has no owner fields. Two chats have only one owner field, or an empty text in the other one.",
+      "when": "The person in the filled field asks for each side.",
+      "then": "Each answer is 200, and none of these chats is in it.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T20",
+      "criterion": "YB3_AC8",
+      "given": "`c2` has only `candidate_user_id` `u1`.",
+      "when": "`u1` sends a message to `c2`.",
+      "then": "The answer is 404, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T21",
+      "criterion": "YB3_AC9",
+      "given": "`c1` belongs to `u1` and `u2`.",
+      "when": "`u1` sends `Hello` as the candidate with the time `04:05 PM`.",
+      "then": "The answer is 201 with the message. The stored message has exactly the four fields, with `sender` `candidate` and an ISO text in `created_at`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T22",
+      "criterion": "YB3_AC9",
+      "given": "`c1` belongs to `u1` and `u2`.",
+      "when": "`u2` sends `Welcome` as the recruiter.",
+      "then": "The stored message has `sender` `ai`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T23",
+      "criterion": "YB3_AC9",
+      "given": "The body of `u1` also has `sender` `ai`, `created_at` `2020-01-01` and `admin` true.",
+      "when": "`u1` sends the message as the candidate.",
+      "then": "The stored `sender` is `candidate`, and `created_at` is the time of the server. There is no field `admin`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T24",
+      "criterion": "YB3_AC9",
+      "given": "Manual check: the candidate and the recruiter of one chat are in two private browser windows.",
+      "when": "The candidate sends a message. The recruiter opens the page and answers. Both load their page again.",
+      "then": "Each message is on its correct side and has the local time of the person who sent it.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB3_T25",
+      "criterion": "YB3_AC9",
+      "given": "Manual check: a chat is open, and the network in the browser is slow.",
+      "when": "The person presses Enter two times quickly.",
+      "then": "The page sends the message one time.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB3_T26",
+      "criterion": "YB3_AC10",
+      "given": "`c1` belongs to `u1` and `u2`.",
+      "when": "`u3` sends a message to `c1`, one time for each side.",
+      "then": "Each answer is 404, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T27",
+      "criterion": "YB3_AC10",
+      "given": "`u1` is the candidate of `c1`.",
+      "when": "`u1` sends a message to `c1` with the side `recruiter`.",
+      "then": "The answer is 404, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T28",
+      "criterion": "YB3_AC10",
+      "given": "The chat id does not exist, or it is `a/b`.",
+      "when": "`u1` sends a message to it.",
+      "then": "The answer is 404 with the same text as for a chat of other people.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T29",
+      "criterion": "YB3_AC11",
+      "given": "The text is missing, three spaces or the number 5. Or the `time` is missing, or the `side` is `admin`.",
+      "when": "`u1` sends the message to `c1`.",
+      "then": "Each answer is 400, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T30",
+      "criterion": "YB3_AC11",
+      "given": "The body is not JSON, or it is `null`.",
+      "when": "`u1` sends it to `c1`.",
+      "then": "The answer is 400, not 500.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T31",
+      "criterion": "YB3_AC11",
+      "given": "The text is `  Hello  ` with spaces at the start and at the end.",
+      "when": "`u1` sends the message to `c1`.",
+      "then": "The stored text is exactly the same.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T32",
+      "criterion": "YB3_AC12",
+      "given": "Nobody is signed in.",
+      "when": "The gate, the candidate layout and the recruiter layout show a page with the text `Secret`.",
+      "then": "Each one has `Log in to continue.` and a link to /login. None has the text `Secret`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T33",
+      "criterion": "YB3_AC12",
+      "given": "A person is signed in.",
+      "when": "The gate and both layouts show a page with the text `Secret`.",
+      "then": "Each one has the text `Secret`, and no message for guests.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T34",
+      "criterion": "YB3_AC12",
+      "given": "Firebase does not know yet if the person is signed in.",
+      "when": "The gate shows a page with the text `Secret`.",
+      "then": "It has neither the text `Secret` nor the message for guests.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T35",
+      "criterion": "YB3_AC12",
+      "given": "Manual check: a private browser window without a login.",
+      "when": "The person opens all seven candidate pages and all six recruiter pages.",
+      "then": "Each page shows the message, and the link opens /login.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB3_T36",
+      "criterion": "YB3_AC13",
+      "given": "`u3` has no chats.",
+      "when": "`u3` asks for each side.",
+      "then": "Each answer is 200 with an empty list.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T37",
+      "criterion": "YB3_AC13",
+      "given": "The backend gives an empty list of chats.",
+      "when": "Each chat page shows the answer.",
+      "then": "The page shows its empty state, and no loading text.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T38",
+      "criterion": "YB3_AC13",
+      "given": "The backend did not answer yet.",
+      "when": "The two chat pages and the jobs page show this state.",
+      "then": "Each page shows that it loads. It does not show an empty state or `No matches found`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T39",
+      "criterion": "YB3_AC14",
+      "given": "The hook `useApi` gives the error `Cannot reach the server. Try again.`",
+      "when": "Each of the five pages shows this state.",
+      "then": "The page shows the error and the button `Try again`. It shows no empty state and no loading text.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T40",
+      "criterion": "YB3_AC14",
+      "given": "Firestore fails with the text `internal detail 42`. The test does this for each of the five endpoints.",
+      "when": "`u1` calls the endpoint with a correct request.",
+      "then": "The answer is 500 with a general `error`. It does not contain `internal detail 42`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T41",
+      "criterion": "YB3_AC14",
+      "given": "Manual check: a chat is open, and then the server is stopped.",
+      "when": "The person sends a message, starts the server, and sends it again.",
+      "then": "The first try shows an error and keeps the text. The second try adds the message one time.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB3_T42",
+      "criterion": "YB3_AC14",
+      "given": "Manual check: the server is stopped while a person opens /candidate/jobs from another page of the app.",
+      "when": "The person starts the server and selects `Try again`.",
+      "then": "The page first shows the error and then the jobs.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB3_T43",
+      "criterion": "YB3_AC15",
+      "given": "Manual check: two test accounts, one candidate and one recruiter. The collection `chats` is empty.",
+      "when": "The developer follows the README and adds one chat in the Firebase console.",
+      "then": "The candidate sees the chat on /candidate/chat, and the recruiter sees it on /recruiter/messages. No other account sees it.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB3_T44",
+      "criterion": "YB3_AC16",
+      "given": "The signed-in account has the display name `Asha Rao`. A chat has one message of `candidate`.",
+      "when": "The candidate layout and the candidate chat page show this account.",
+      "then": "The menu has `Asha Rao` and `AR`. The message has `AR`. Neither one has `Pavan Kumar` or `PK`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T45",
+      "criterion": "YB3_AC16",
+      "given": "The signed-in account has no display name, or one with only spaces. A chat has one message of `candidate`.",
+      "when": "The candidate layout and the candidate chat page show this account.",
+      "then": "The menu has the name `Candidate` and the initials `C`. The message has the initials `C`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB3_T46",
+      "criterion": "YB3_AC16",
+      "given": "Nobody is signed in, or Firebase does not know yet if the person is signed in.",
+      "when": "The candidate layout shows the menu.",
+      "then": "The menu has the name `Candidate` and the initials `C`. It does not have `Pavan Kumar` or `PK`.",
+      "decision": "accepted"
+    }
+  ],
+  "risks": [
+    "The database has no jobs, applications or chats today. For the checks by hand, a person must first add test data in the Firebase console.",
+    "A wrong account id in a chat shows the chat to the wrong person. The backend cannot find this error.",
+    "No code in the repo creates chats. Each person or tool that creates a chat must set both fields, or nobody sees it.",
+    "We did not see the real data. If `created_at` of an application is a Firestore time and not a text, the date on the page can be wrong. Compare the page before and after the change.",
+    "A new message of the other person appears only after the page loads again. This is the same as today.",
+    "`firestore.rules` stays open until the last PR. Until then, a person can still read and write all chats directly in Firestore.",
+    "An account without a recruiter profile can still open the recruiter pages until slice 4. Its messages page shows only its own chats.",
+    "The chat page reads the messages of each chat separately, as today. An account with very many chats can get a slow answer.",
+    "The tests in node cannot run clicks or effects. A person must check the sending, the new try and a change of account by hand."
+  ],
+  "parts": [
+    {
+      "id": "YB3_P1",
+      "title": "The whole picture",
+      "today": "Five pages read Firestore directly from the browser: the profile, jobs, applications, candidate chat and recruiter messages. Everyone can read all the data, also without a login.",
+      "after": "The five pages ask our backend. The backend gives data only to a signed-in person. Each person sees only their own chats. The pages look the same when there is data.",
+      "needs": [],
+      "questions": [],
+      "choices": [],
+      "rules": [
+        "YB3_AC1"
+      ]
+    },
+    {
+      "id": "YB3_P2",
+      "title": "Only signed-in persons see the pages",
+      "today": "Only the two profile pages ask a guest to log in. All other candidate and recruiter pages show their content to everyone. The candidate menu shows the fixed name `Pavan Kumar` to every person.",
+      "after": "All 13 candidate and recruiter pages show a guest a message and a link to /login. The browser sends the ID token, which proves who the person is. The backend refuses each request without it. The candidate menu and the candidate chat show the name or the initials of the signed-in account. An account without a display name shows `Candidate`, for example an account with email and password.",
+      "needs": [
+        "YB3_P1"
+      ],
+      "questions": [],
+      "choices": [
+        "YB3_C1",
+        "YB3_C8"
+      ],
+      "rules": [
+        "YB3_AC12",
+        "YB3_AC2",
+        "YB3_AC16"
+      ]
+    },
+    {
+      "id": "YB3_P3",
+      "title": "The profile, the jobs and the applications",
+      "today": "Each page reads its data one time when it opens. The jobs are in the order of `id`. The newest application is first. A person without a candidate profile sees a profile page with default texts.",
+      "after": "The backend gives the same data in the same order. Each signed-in person sees all jobs and all applications. A person without a candidate profile sees a message and a link to /register/candidate.",
+      "needs": [
+        "YB3_P2"
+      ],
+      "questions": [],
+      "choices": [],
+      "rules": [
+        "YB3_AC3",
+        "YB3_AC4",
+        "YB3_AC5",
+        "YB3_AC6"
+      ]
+    },
+    {
+      "id": "YB3_P4",
+      "title": "Who sees a chat",
+      "today": "Both chat pages show all chats of all people. A chat has no account id. The app has no function that creates a chat. The pages read one time and are not live.",
+      "after": "Each chat has two new fields with the account ids of its two people. The database has no chats today, so there is nothing to change before the merge. Each page shows only the chats of the signed-in person on that side. The pages still read one time.",
+      "needs": [
+        "YB3_P2"
+      ],
+      "questions": [],
+      "choices": [
+        "YB3_C2",
+        "YB3_C3"
+      ],
+      "rules": [
+        "YB3_AC15",
+        "YB3_AC7",
+        "YB3_AC8",
+        "YB3_AC13"
+      ]
+    },
+    {
+      "id": "YB3_P5",
+      "title": "How a person sends a message",
+      "today": "The browser writes the message to Firestore. Everyone can write in each chat, as the candidate or as the recruiter.",
+      "after": "The page sends the message to the backend. The backend checks that the person is on that side of the chat, and then stores the message with the same four fields.",
+      "needs": [
+        "YB3_P4"
+      ],
+      "questions": [],
+      "choices": [
+        "YB3_C4",
+        "YB3_C5",
+        "YB3_C6",
+        "YB3_C7"
+      ],
+      "rules": [
+        "YB3_AC9",
+        "YB3_AC10",
+        "YB3_AC11"
+      ]
+    },
+    {
+      "id": "YB3_P6",
+      "title": "When something fails",
+      "today": "If a read fails, the jobs page shows `No matches found`, and the chat pages load with no end. If a message cannot be sent, the page shows nothing.",
+      "after": "Each page shows the error and the button `Try again`. If a message cannot be sent, the error is near the text field, and the text stays. The backend never shows internal details of an error.",
+      "needs": [
+        "YB3_P3",
+        "YB3_P5"
+      ],
+      "questions": [],
+      "choices": [],
+      "rules": [
+        "YB3_AC14"
+      ]
+    }
+  ],
+  "choices": [
+    {
+      "id": "YB3_C1",
+      "topic": "Where the message for guests is",
+      "choice": "The message replaces only the page content. The top bar and the menu stay visible. The text and the link follow the profile page of today.",
+      "why": "One component in the two layouts covers all pages, also the pages of slice 4. The profile page already shows its message this way."
+    },
+    {
+      "id": "YB3_C2",
+      "topic": "A chat with only one of the two fields",
+      "choice": "The backend treats it as a chat without the fields. Nobody sees it.",
+      "why": "The spec says that the fields hold the two people of a chat. A chat with one person is not complete, and this rule is the safe one."
+    },
+    {
+      "id": "YB3_C3",
+      "topic": "An account that is a candidate and a recruiter",
+      "choice": "Each page asks for its own side. /candidate/chat shows the chats where the account is the candidate. /recruiter/messages shows the chats where it is the recruiter.",
+      "why": "One account can have both roles. Without the side, a recruiter chat can appear on the candidate page."
+    },
+    {
+      "id": "YB3_C4",
+      "topic": "The answer for a chat of other people",
+      "choice": "The answer is 404, the same as for a chat that does not exist.",
+      "why": "A 403 tells a stranger that the chat exists."
+    },
+    {
+      "id": "YB3_C5",
+      "topic": "Who sets the time of a message",
+      "choice": "The browser gives the `time` text, as today. The server sets `created_at`, in the same ISO text format as today.",
+      "why": "Only the browser knows the local time of the person. The order of the messages must not depend on a wrong clock on a computer."
+    },
+    {
+      "id": "YB3_C6",
+      "topic": "Checks of the message text",
+      "choice": "A text with only spaces is empty. The backend stores all other texts exactly as typed, and it has no maximum length.",
+      "why": "This follows slice 1 (YB1_C4) and slice 2 (YB2_C1 and YB2_C3)."
+    },
+    {
+      "id": "YB3_C7",
+      "topic": "A second click while the page sends a message",
+      "choice": "The page ignores it until the backend answers. The backend itself stores each request as a new message.",
+      "why": "Two equal messages are allowed in a chat. Only the page knows that the second click was an accident."
+    },
+    {
+      "id": "YB3_C8",
+      "topic": "How the candidate pages get the name and the initials",
+      "choice": "Both files read the account with `useAuth`. They remove the spaces at the start and the end of the display name, and use `Candidate` if nothing is left. The initials come from `candidateInitials` in `src/lib/candidate-fields.ts`.",
+      "why": "`candidateInitials` uses the same steps as the recruiter menu, so we need no new function. The name comes from the Firebase account and not from the candidate profile. So the menu needs no request to the backend."
+    }
+  ],
+  "qaLog": [
+    {
+      "topic": "YB3_S1: The fixed name `Pavan Kumar` in the candidate pages",
+      "resolution": "Yes, in this PR. The candidate menu and the candidate chat show the display name and the initials of the signed-in account, as the recruiter menu does. An account without a display name shows `Candidate`. Accounts with email and password have no display name today, and this PR does not change that."
+    },
+    {
+      "topic": "YB3_Q1: What does /candidate/profile show to a signed-in person who has no candidate profile?",
+      "resolution": "A message (`You have no candidate profile yet.`) and a link to /register/candidate, where the short form creates a profile for the same account. The draft already has this."
+    },
+    {
+      "topic": "Existing chats and users",
+      "resolution": "The site has no live users. On 2027-01-01 the database had 3 candidate profiles and no recruiters, jobs, applications or chats. So no existing chat needs the two fields (BE_R48), and the plan does not care for old data. The developer deletes the old accounts and profiles in the Firebase console."
+    },
+    {
+      "topic": "YB3_Q2: What do the five pages show if the backend cannot give the data, or cannot store a message?",
+      "resolution": "The error text and a button `Try again`. If a message cannot be sent, the error is near the text field, and the text stays. The draft already has this."
+    }
+  ],
+  "specEdits": [],
+  "status": "finalized",
+  "finalizedAt": "2027-01-01T19:05:21+00:00"
+}
