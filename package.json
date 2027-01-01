@@ -12,6 +12,7 @@
   "dependencies": {
     "@qdrant/js-client-rest": "^1.18.0",
     "firebase": "^12.13.0",
+    "firebase-admin": "^13.10.0",
     "framer-motion": "^12.38.0",
     "lucide-react": "^1.14.0",
     "next": "16.2.4",

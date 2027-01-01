@@ -3,9 +3,11 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { auth, db } from "@/utils/firebase/client";
-import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, GithubAuthProvider } from "firebase/auth";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { auth } from "@/utils/firebase/client";
+import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, GithubAuthProvider, type User } from "firebase/auth";
+import { callApi } from "@/lib/api";
+import { homePath } from "@/lib/home-path";
+import { signInErrorMessage } from "@/lib/sign-up";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -21,39 +23,28 @@ export default function LoginPage() {
     }
   }, [error]);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const logIn = async (signIn: () => Promise<{ user: User }>) => {
     setLoading(true);
     setError("");
 
     try {
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      const user = userCredential.user;
-
-      // Check if user is a recruiter or candidate
-      const recruitersRef = collection(db, "recruiters");
-      const q = query(recruitersRef, where("auth_user_id", "==", user.uid));
-      const querySnapshot = await getDocs(q);
-
-      if (!querySnapshot.empty) {
-        router.push("/recruiter");
-      } else {
-        router.push("/candidate");
-      }
-    } catch (err: any) {
-      setError(err.message || "Failed to sign in");
+      const { user } = await signIn();
+      const { roles } = await callApi<{ roles: string[] }>(user, "/api/me");
+      router.push(homePath(roles));
+    } catch (err) {
+      setError(signInErrorMessage(err, "Failed to sign in"));
       setLoading(false);
     }
   };
 
-  const handleOAuth = async (providerName: "google" | "github") => {
-    try {
-      const provider = providerName === "google" ? new GoogleAuthProvider() : new GithubAuthProvider();
-      await signInWithPopup(auth, provider);
-      router.push("/candidate"); // Standard fallback, ideally checking role after oauth too
-    } catch (err: any) {
-      setError(err.message || "Failed to sign in with provider");
-    }
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    return logIn(() => signInWithEmailAndPassword(auth, email, password));
+  };
+
+  const handleOAuth = (providerName: "google" | "github") => {
+    const provider = providerName === "google" ? new GoogleAuthProvider() : new GithubAuthProvider();
+    return logIn(() => signInWithPopup(auth, provider));
   };
 
   return (
@@ -176,8 +167,9 @@ export default function LoginPage() {
           {/* Social Logins */}
           <div className="flex flex-col gap-4">
             <button
-              className="w-full border border-[#cfc4c5] rounded-full py-2.5 flex items-center justify-center gap-3 hover:bg-[#e2e2e2] transition-colors duration-300 font-[Inter] text-sm text-[#1b1b1b] cursor-pointer"
+              className="w-full border border-[#cfc4c5] rounded-full py-2.5 flex items-center justify-center gap-3 hover:bg-[#e2e2e2] transition-colors duration-300 font-[Inter] text-sm text-[#1b1b1b] cursor-pointer disabled:opacity-50"
               type="button"
+              disabled={loading}
               onClick={() => handleOAuth("google")}
             >
               <svg
@@ -206,8 +198,9 @@ export default function LoginPage() {
               Google
             </button>
             <button
-              className="w-full border border-[#cfc4c5] rounded-full py-2.5 flex items-center justify-center gap-3 hover:bg-[#e2e2e2] transition-colors duration-300 font-[Inter] text-sm text-[#1b1b1b] cursor-pointer"
+              className="w-full border border-[#cfc4c5] rounded-full py-2.5 flex items-center justify-center gap-3 hover:bg-[#e2e2e2] transition-colors duration-300 font-[Inter] text-sm text-[#1b1b1b] cursor-pointer disabled:opacity-50"
               type="button"
+              disabled={loading}
               onClick={() => handleOAuth("github")}
             >
               <svg
