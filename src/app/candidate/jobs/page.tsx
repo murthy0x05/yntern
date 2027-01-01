@@ -1,8 +1,23 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { db } from "@/utils/firebase/client";
-import { collection, getDocs, query, orderBy } from "firebase/firestore";
+import { useState } from "react";
+import { PageMessage } from "@/components/page-message";
+import { useApi } from "@/lib/hooks/use-api";
+
+type Job = {
+  docId: string;
+  id: number;
+  role?: string;
+  company?: string;
+  initials?: string;
+  location?: string;
+  posted?: string;
+  salary?: string;
+  type?: string;
+  skills?: string[];
+  match_score: number;
+  interest_score: number;
+};
 
 const FILTERS = ["All", "Remote", "Full-time", "Contract", "On-site"];
 
@@ -36,32 +51,25 @@ function ScoreBar({
 export default function JobFeedPage() {
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("All");
-  const [savedJobs, setSavedJobs] = useState<any[]>([]); // changed from number[] to any[] since Firestore IDs are strings
-  const [jobs, setJobs] = useState<any[]>([]);
+  const [savedJobs, setSavedJobs] = useState<number[]>([]);
+  const { data, error, retry } = useApi<{ jobs: Job[] }>("/api/jobs");
 
-  useEffect(() => {
-    const fetchJobs = async () => {
-      try {
-        const q = query(collection(db, "jobs"), orderBy("id"));
-        const querySnapshot = await getDocs(q);
-        const data = querySnapshot.docs.map(doc => ({
-          docId: doc.id, // Keeping doc.id separate just in case
-          ...doc.data()
-        }));
-        setJobs(data);
-      } catch (err) {
-        console.error("Failed to fetch jobs:", err);
-      }
-    };
-    fetchJobs();
-  }, []);
+  if (error) return <PageMessage onRetry={retry} text={error} />;
 
-  const filtered = jobs.filter((j) => {
+  if (!data) {
+    return (
+      <div className="flex-1 flex h-[calc(100vh-56px)] overflow-hidden items-center justify-center">
+        <p className="font-[Inter] text-sm text-[#848484]">Loading jobs...</p>
+      </div>
+    );
+  }
+
+  const filtered = data.jobs.filter((j) => {
     const searchLower = search.toLowerCase();
     const matchesSearch =
       j.role?.toLowerCase().includes(searchLower) ||
       j.company?.toLowerCase().includes(searchLower) ||
-      (j.skills && j.skills.some((skill: string) => skill.toLowerCase().includes(searchLower)));
+      (j.skills && j.skills.some((skill) => skill.toLowerCase().includes(searchLower)));
     const matchesFilter =
       activeFilter === "All" ||
       j.location?.toLowerCase().includes(activeFilter.toLowerCase()) ||
@@ -69,7 +77,7 @@ export default function JobFeedPage() {
     return matchesSearch && matchesFilter;
   });
 
-  const toggleSave = (id: any) => {
+  const toggleSave = (id: number) => {
     setSavedJobs((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
@@ -159,7 +167,7 @@ export default function JobFeedPage() {
             </div>
 
             <div className="flex flex-wrap gap-1.5">
-              {job.skills && job.skills.map((s: string) => (
+              {job.skills && job.skills.map((s) => (
                 <span
                   key={s}
                   className="px-2.5 py-0.5 bg-[#eef2ff] rounded-full font-[Inter] text-[11px] font-medium text-[#4338ca]"

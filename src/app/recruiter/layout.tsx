@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { AuthGate } from "@/components/auth-gate";
 import { useAuth } from "@/lib/hooks/useAuth";
 
 const NAV_ITEMS = [
@@ -177,7 +178,7 @@ export default function DashboardLayout({
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col w-full relative overflow-x-hidden">
-        {children}
+        <AuthGate>{children}</AuthGate>
       </main>
     </div>
   );

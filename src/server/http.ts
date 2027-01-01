@@ -7,12 +7,13 @@ export class HttpError extends Error {
   }
 }
 
-export function route(
-  handler: (request: Request) => Promise<Response>,
-): (request: Request) => Promise<Response> {
-  return async (request) => {
+// The other arguments are those of Next.js, for example the values in the path.
+export function route<Args extends unknown[]>(
+  handler: (request: Request, ...args: Args) => Promise<Response>,
+): (request: Request, ...args: Args) => Promise<Response> {
+  return async (request, ...args) => {
     try {
-      return await handler(request);
+      return await handler(request, ...args);
     } catch (error) {
       if (error instanceof HttpError) {
         return Response.json(

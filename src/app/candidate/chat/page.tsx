@@ -1,8 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { db } from "@/utils/firebase/client";
-import { collection, getDocs, addDoc, query, orderBy, doc } from "firebase/firestore";
+import { useRef, useState } from "react";
+import type { User } from "firebase/auth";
+import { PageMessage } from "@/components/page-message";
+import { ApiError, callApi } from "@/lib/api";
+import { candidateInitials } from "@/lib/candidate-fields";
+import { useApi } from "@/lib/hooks/use-api";
+import { useAuth } from "@/lib/hooks/useAuth";
 
 const QUICK_REPLIES = [
   "I'm interested!",
@@ -11,88 +15,88 @@ const QUICK_REPLIES = [
   "Not right now, thanks",
 ];
 
-export default function ChatPage() {
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [inputValue, setInputValue] = useState("");
-  const [conversations, setConversations] = useState<any[]>([]);
+type Message = { sender: string; text: string; time: string };
 
-  useEffect(() => {
-    const fetchChats = async () => {
-      try {
-        const querySnapshot = await getDocs(collection(db, "chats"));
-        
-        const chatsData = await Promise.all(
-          querySnapshot.docs.map(async (chatDoc) => {
-            const chat = chatDoc.data();
-            const msgsSnap = await getDocs(query(collection(db, "chats", chatDoc.id, "messages"), orderBy("created_at")));
-            const msgs = msgsSnap.docs.map(m => m.data());
-            
-            const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+type Chat = {
+  id: string;
+  company?: string;
+  role?: string;
+  initials?: string;
+  messages: Message[];
+};
 
-            return {
-              id: chatDoc.id,
-              company: chat.company || "Unknown",
-              role: chat.role || "Unknown",
-              recruiterName: "AI Recruiter",
-              initials: chat.initials || "??",
-              unread: 0, // Mock unread
-              lastMessage: lastMsg ? lastMsg.text : "No messages yet.",
-              lastTime: lastMsg ? lastMsg.time : "",
-              messages: msgs,
-            };
-          })
-        );
-        
-        setConversations(chatsData);
-        if (chatsData.length > 0) {
-          setActiveId(chatsData[0].id);
-        }
-      } catch (err) {
-        console.error("Failed to fetch chats:", err);
-      }
-    };
-    fetchChats();
-  }, []);
+type Draft = { text: string; sending: boolean; error: string };
+
+const EMPTY_DRAFT: Draft = { text: "", sending: false, error: "" };
+
+// The page shows this only with at least one chat. A change of account removes it with its texts.
+function Conversations({ initialChats, user }: { initialChats: Chat[]; user: User | null }) {
+  const [chats, setChats] = useState(initialChats);
+  const [activeId, setActiveId] = useState(initialChats[0].id);
+  // Each chat has its own text, so that a text never goes to the wrong person.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // The state changes too late to stop a second Enter at the same moment.
+  const sendingTo = useRef(new Set<string>());
+
+  const draft = drafts[activeId] ?? EMPTY_DRAFT;
+
+  const changeDraft = (chatId: string, draft: Draft) =>
+    setDrafts((previous) => ({ ...previous, [chatId]: draft }));
+
+  // The text is on its way to the backend, so the person cannot change it now.
+  const changeText = (text: string) => {
+    if (!draft.sending) changeDraft(activeId, { ...EMPTY_DRAFT, text });
+  };
 
   const handleSendMessage = async () => {
-    if (!inputValue.trim() || !activeId) return;
+    // The person can open another chat before the backend answers.
+    const chatId = activeId;
+    const { text } = draft;
+    if (!user || !text.trim() || draft.sending || sendingTo.current.has(chatId)) return;
 
+    sendingTo.current.add(chatId);
+    changeDraft(chatId, { text, sending: true, error: "" });
     try {
-      const newMessage = {
-        sender: "candidate",
-        text: inputValue,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        created_at: new Date().toISOString()
-      };
-      
-      await addDoc(collection(db, "chats", activeId, "messages"), newMessage);
-
-      setConversations(prev => prev.map(c => {
-        if (c.id === activeId) {
-          return {
-            ...c,
-            messages: [...c.messages, newMessage],
-            lastMessage: newMessage.text,
-            lastTime: newMessage.time
-          };
-        }
-        return c;
-      }));
-      setInputValue("");
+      const { message } = await callApi<{ message: Message }>(
+        user,
+        `/api/chats/${encodeURIComponent(chatId)}/messages`,
+        {
+          method: "POST",
+          body: {
+            side: "candidate",
+            text,
+            time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          },
+        },
+      );
+      setChats((previous) =>
+        previous.map((chat) =>
+          chat.id === chatId ? { ...chat, messages: [...chat.messages, message] } : chat,
+        ),
+      );
+      changeDraft(chatId, EMPTY_DRAFT);
     } catch (err) {
-      console.error("Failed to send message:", err);
+      const error = err instanceof ApiError ? err.message : "Something went wrong. Try again.";
+      changeDraft(chatId, { text, sending: false, error });
+    } finally {
+      sendingTo.current.delete(chatId);
     }
   };
 
-  const active = conversations.find((c) => c.id === activeId);
-
-  if (!active) {
-    return (
-      <div className="flex-1 flex h-[calc(100vh-56px)] overflow-hidden items-center justify-center">
-        <p className="font-[Inter] text-sm text-[#848484]">Loading conversations...</p>
-      </div>
-    );
-  }
+  const initials = candidateInitials(user?.displayName?.trim() || "Candidate");
+  const conversations = chats.map((chat) => {
+    const lastMsg = chat.messages.at(-1);
+    return {
+      id: chat.id,
+      company: chat.company || "Unknown",
+      role: chat.role || "Unknown",
+      initials: chat.initials || "??",
+      lastMessage: lastMsg ? lastMsg.text : "No messages yet.",
+      lastTime: lastMsg ? lastMsg.time : "",
+      messages: chat.messages,
+    };
+  });
+  const active = conversations.find((c) => c.id === activeId) ?? conversations[0];
 
   return (
     <div className="flex-1 flex h-[calc(100vh-56px)] overflow-hidden">
@@ -142,11 +146,6 @@ export default function ChatPage() {
                   {c.lastMessage}
                 </p>
               </div>
-              {c.unread > 0 && (
-                <span className="w-5 h-5 rounded-full bg-[#6366f1] text-white flex items-center justify-center font-[Inter] text-[10px] font-bold shrink-0 mt-1">
-                  {c.unread}
-                </span>
-              )}
             </button>
           ))}
         </div>
@@ -179,7 +178,7 @@ export default function ChatPage() {
 
         {/* Messages */}
         <div className="flex-1 overflow-y-auto px-6 py-6 flex flex-col gap-4">
-          {active.messages.map((msg: any, i: number) => (
+          {active.messages.map((msg, i) => (
             <div
               key={i}
               className={`flex gap-3 ${msg.sender === "ai" ? "" : "flex-row-reverse"}`}
@@ -192,7 +191,7 @@ export default function ChatPage() {
                     smart_toy
                   </span>
                 ) : (
-                  "PK"
+                  initials
                 )}
               </div>
               <div className="flex flex-col gap-1 max-w-[75%]">
@@ -217,7 +216,7 @@ export default function ChatPage() {
             <button
               key={reply}
               className="px-3.5 py-1.5 border border-[#cfc4c5] rounded-full font-[Inter] text-[12px] text-[#4c4546] hover:border-[#6366f1] hover:text-[#6366f1] hover:bg-[#f5f3ff] transition-all cursor-pointer"
-              onClick={() => setInputValue(reply)}
+              onClick={() => changeText(reply)}
               type="button"
             >
               {reply}
@@ -227,19 +226,26 @@ export default function ChatPage() {
 
         {/* Input Box */}
         <div className="px-6 py-4 border-t border-[#cfc4c5]/30 bg-white">
+          {draft.error && (
+            <p className="font-[Inter] text-[12px] text-[#e11d48] mb-2" role="alert">
+              {draft.error}
+            </p>
+          )}
           <div className="flex items-center gap-3">
             <input
               className="flex-1 bg-[#f3f3f3] border border-[#cfc4c5]/30 rounded-full py-2.5 px-4 text-sm font-[Inter] focus:outline-none focus:border-[#6366f1] focus:bg-white transition-all placeholder:text-[#848484]"
-              onChange={(e) => setInputValue(e.target.value)}
+              onChange={(e) => changeText(e.target.value)}
               placeholder="Type your reply..."
               type="text"
-              value={inputValue}
+              value={draft.text}
+              readOnly={draft.sending}
               onKeyDown={(e) => {
                 if (e.key === "Enter") handleSendMessage();
               }}
             />
             <button
-              className="w-10 h-10 rounded-full bg-gradient-to-r from-[#6366f1] to-[#8b5cf6] flex items-center justify-center text-white hover:shadow-[0_4px_16px_rgba(99,102,241,0.3)] transition-all cursor-pointer"
+              className="w-10 h-10 rounded-full bg-gradient-to-r from-[#6366f1] to-[#8b5cf6] flex items-center justify-center text-white hover:shadow-[0_4px_16px_rgba(99,102,241,0.3)] transition-all cursor-pointer disabled:opacity-50"
+              disabled={draft.sending}
               onClick={handleSendMessage}
               type="button"
             >
@@ -252,4 +258,23 @@ export default function ChatPage() {
       </div>
     </div>
   );
+}
+
+export default function ChatPage() {
+  const { user } = useAuth();
+  const { data, error, retry } = useApi<{ chats: Chat[] }>("/api/chats?side=candidate");
+
+  if (error) return <PageMessage onRetry={retry} text={error} />;
+
+  if (!data) {
+    return (
+      <div className="flex-1 flex h-[calc(100vh-56px)] overflow-hidden items-center justify-center">
+        <p className="font-[Inter] text-sm text-[#848484]">Loading conversations...</p>
+      </div>
+    );
+  }
+
+  if (data.chats.length === 0) return <PageMessage text="You have no conversations yet." />;
+
+  return <Conversations initialChats={data.chats} user={user} />;
 }
