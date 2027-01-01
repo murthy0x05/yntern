@@ -1,0 +1,18 @@
+{
+  "status": "locked",
+  "testAuthors": [
+    "murthy0x05@gmail.com"
+  ],
+  "planSha256": "0b5eaa1bce222e22659450336566d33006f46d0bc2202ba68c5e85c1880200c5",
+  "files": {
+    "src/app/api/applications/route.test.ts": "0e02e8aa03df5d639bf328f292dd3478b224f9438a112cf634c650a065218464",
+    "src/app/api/candidates/me/route.test.ts": "76144fd8c7e31fdeb80b0b0a4b3a719cac3ee19505d46cba5367bbe5e3944b25",
+    "src/app/api/chats/[chatId]/messages/route.test.ts": "c35ea3216c18ae0d97a10e5324b7cfdfec720961e7dfa32d68b4e325dd983a8f",
+    "src/app/api/chats/route.test.ts": "ec9ad4a3ffb3d59faafb871c0d38aed923dfcce500280531a6d50ec04d7db0b0",
+    "src/app/api/jobs/route.test.ts": "bab8147c6ca0741f067439f3b51a69267e3d4aaf55e3d9247439a08a26c51bec",
+    "src/app/data-pages.test.tsx": "d140a444843edc48ee9947277dd628a228e4f7600ba3e6801e7aba5633e89ae2",
+    "src/components/auth-gate.test.tsx": "46f549244b1db180a4cddaaefaa1853fcd312ebe88a6f04f2278df44f76e285d"
+  },
+  "notSeenFailing": [],
+  "reopened": []
+}
