@@ -1,0 +1,16 @@
+{
+  "status": "locked",
+  "testAuthors": [
+    "murthy0x05@gmail.com"
+  ],
+  "planSha256": "ff41017f7d4cdcd305413752c30ac0c5ade9a398c8c90b6db37b6d48fca145ac",
+  "files": {
+    "src/app/api/candidates/route.test.ts": "03188a58e7df1c8952ca6540a437e3f6ddd0b8382ea84cc36b45414ebb8bbe19",
+    "src/lib/candidate-fields.test.ts": "63fb7a04b79e11dcb45cf9d6c27c985889e43dac0574ec019ec5e134046237ce",
+    "src/lib/sign-up-errors.test.ts": "e0c0f79056677c53d736b604c62d68fb1ab759f5c969845def73a78581d1e694",
+    "src/server/auth-log.test.ts": "b6c9b24dfd44fe51bbe7c9812a58236f51709fa7eaeeaa1c1e0afeebbf9847c7",
+    "src/server/candidate-index.test.ts": "b1e9828b062f70e5bc3464e9a0732c6689d5cf230521824ebe13e7ec089aab58"
+  },
+  "notSeenFailing": [],
+  "reopened": []
+}
