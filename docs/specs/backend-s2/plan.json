@@ -1,0 +1,1156 @@
+{
+  "title": "Candidate registration and the search index",
+  "source": "file",
+  "sourceRef": "docs/specs/backend/spec.md",
+  "approach": "We add one route file, `POST /api/candidates`, and reuse the backend of slice 1. The page sends the fields and the ID token to this endpoint, and stops using Firestore. The nine fields of BE_R43 are required for every candidate, so the backend does not need to know how the person signed in. `src/lib/candidate-fields.ts` has the rules for the required fields. The page and the backend both use it, so the rules are the same. `createCandidate` in `src/server/profiles.ts` works as `createRecruiter` does: it searches for `auth_user_id`, and then calls `create()` on `candidates/{uid}`. The two functions share this code. If the backend created a profile, the route calls `indexCandidate` in `src/server/candidate-index.ts`. This function updates Qdrant, which is the search index. It never throws, and it stops to wait after 5 seconds. `profiles.ts` does not import it, so the recruiter route and its locked tests do not load Qdrant. The page has two forms. A person who is not signed in sees the three steps. A signed-in account without a candidate profile sees the minimal form, which is one page. The two forms share one set of values and the same field components, so a change of the form loses nothing. The page follows the recruiter page of slice 1 for a signed-in account, an existing email and a new try. We delete `/api/candidates/upsert`. `src/utils/firebase/client.ts` still exports `db`, because other pages use it until slice 3. This PR also has two small fixes for code of slice 1. First, `requireUser` writes a safe reason to the server log when `firebase-admin` refuses a token, but not for an expired token. The answer stays 401 with the same text. Second, `accountForSignUp` says that the email already has an account only if Firebase refuses the password. It passes on each other error. The locked tests of slice 1 stay unchanged, and the new tests are in new files.",
+  "flows": [
+    {
+      "title": "A person opens /register/candidate",
+      "steps": [
+        {
+          "id": "open",
+          "text": "The page waits until Firebase knows if the person is signed in",
+          "new": true,
+          "next": [
+            "signedIn"
+          ]
+        },
+        {
+          "id": "signedIn",
+          "text": "Is the person signed in?",
+          "new": true,
+          "next": [
+            {
+              "to": "threeSteps",
+              "when": "no"
+            },
+            {
+              "to": "role",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "threeSteps",
+          "text": "Show the three steps, with the Google and GitHub buttons in step 1",
+          "next": [
+            {
+              "to": "send",
+              "when": "email and password"
+            },
+            {
+              "to": "roleAfter",
+              "when": "Google or GitHub"
+            }
+          ]
+        },
+        {
+          "id": "role",
+          "text": "Does the signed-in account have a candidate profile?",
+          "new": true,
+          "next": [
+            {
+              "to": "already",
+              "when": "yes"
+            },
+            {
+              "to": "minimal",
+              "when": "no, or the check fails"
+            }
+          ]
+        },
+        {
+          "id": "roleAfter",
+          "text": "Does the Google or GitHub account have a candidate profile?",
+          "new": true,
+          "next": [
+            {
+              "to": "home",
+              "when": "yes"
+            },
+            {
+              "to": "minimal",
+              "when": "no, or the check fails"
+            }
+          ]
+        },
+        {
+          "id": "already",
+          "text": "Show the email and two buttons",
+          "new": true,
+          "next": [
+            {
+              "to": "home",
+              "when": "Go to my page"
+            },
+            {
+              "to": "threeSteps",
+              "when": "Use another account"
+            }
+          ]
+        },
+        {
+          "id": "minimal",
+          "text": "Show the minimal form with the email of the account and the nine required fields",
+          "new": true,
+          "next": [
+            "send"
+          ]
+        },
+        {
+          "id": "send",
+          "text": "Get the account and send the fields to POST /api/candidates",
+          "new": true,
+          "next": [
+            "home"
+          ]
+        },
+        {
+          "id": "home",
+          "text": "Open /candidate"
+        }
+      ]
+    },
+    {
+      "title": "The backend stores a candidate profile",
+      "steps": [
+        {
+          "id": "check",
+          "text": "Is the ID token valid?",
+          "new": true,
+          "next": [
+            {
+              "to": "refuse",
+              "when": "no"
+            },
+            {
+              "to": "fields",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "fields",
+          "text": "Are all nine required fields filled in?",
+          "new": true,
+          "next": [
+            {
+              "to": "bad",
+              "when": "no"
+            },
+            {
+              "to": "exists",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "exists",
+          "text": "Does the account have a candidate profile?",
+          "new": true,
+          "next": [
+            {
+              "to": "keep",
+              "when": "yes"
+            },
+            {
+              "to": "create",
+              "when": "no"
+            }
+          ]
+        },
+        {
+          "id": "create",
+          "text": "Create the document candidates/{uid}",
+          "new": true,
+          "next": [
+            "race"
+          ]
+        },
+        {
+          "id": "race",
+          "text": "Did another request create it first?",
+          "new": true,
+          "next": [
+            {
+              "to": "keep",
+              "when": "yes"
+            },
+            {
+              "to": "index",
+              "when": "no"
+            }
+          ]
+        },
+        {
+          "id": "index",
+          "text": "Try to update the search index",
+          "new": true,
+          "next": [
+            "stored"
+          ]
+        },
+        {
+          "id": "stored",
+          "text": "Answer 201",
+          "new": true
+        },
+        {
+          "id": "keep",
+          "text": "Change nothing and answer 200",
+          "new": true
+        },
+        {
+          "id": "bad",
+          "text": "Store nothing and answer 400",
+          "new": true
+        },
+        {
+          "id": "refuse",
+          "text": "Store nothing and answer 401",
+          "new": true
+        }
+      ]
+    },
+    {
+      "title": "The update of the search index",
+      "steps": [
+        {
+          "id": "stored",
+          "text": "The backend stored a new candidate profile",
+          "new": true,
+          "next": [
+            "update"
+          ]
+        },
+        {
+          "id": "update",
+          "text": "Send the candidate to Qdrant",
+          "new": true,
+          "next": [
+            "works"
+          ]
+        },
+        {
+          "id": "works",
+          "text": "Does Qdrant accept it in 5 seconds?",
+          "new": true,
+          "next": [
+            {
+              "to": "found",
+              "when": "yes"
+            },
+            {
+              "to": "log",
+              "when": "no"
+            }
+          ]
+        },
+        {
+          "id": "found",
+          "text": "The search can find the candidate",
+          "next": [
+            "done"
+          ]
+        },
+        {
+          "id": "log",
+          "text": "Write the failure to the server log",
+          "new": true,
+          "next": [
+            "done"
+          ]
+        },
+        {
+          "id": "done",
+          "text": "The registration succeeds"
+        }
+      ]
+    },
+    {
+      "title": "A new try after a failure",
+      "steps": [
+        {
+          "id": "created",
+          "text": "The person has a signed-in account, new or from Google or GitHub",
+          "next": [
+            "fail"
+          ]
+        },
+        {
+          "id": "fail",
+          "text": "The backend cannot store the profile",
+          "next": [
+            "message"
+          ]
+        },
+        {
+          "id": "message",
+          "text": "The page shows an error and the minimal form with all fields kept",
+          "new": true,
+          "next": [
+            "again"
+          ]
+        },
+        {
+          "id": "again",
+          "text": "The person sends the form again",
+          "next": [
+            "use"
+          ]
+        },
+        {
+          "id": "use",
+          "text": "The page uses the signed-in account and creates no second one",
+          "new": true,
+          "next": [
+            "store"
+          ]
+        },
+        {
+          "id": "store",
+          "text": "The backend stores the profile and the page opens /candidate",
+          "new": true
+        }
+      ]
+    }
+  ],
+  "filesToTouch": [
+    "README.md",
+    "src/server/auth.ts",
+    "src/server/auth-log.test.ts",
+    "src/server/profiles.ts",
+    "src/server/candidate-index.ts",
+    "src/server/candidate-index.test.ts",
+    "src/lib/candidate-fields.ts",
+    "src/lib/candidate-fields.test.ts",
+    "src/lib/sign-up.ts",
+    "src/lib/sign-up-errors.test.ts",
+    "src/app/api/candidates/route.ts",
+    "src/app/api/candidates/route.test.ts",
+    "src/app/api/candidates/upsert/route.ts",
+    "src/app/register/candidate/page.tsx",
+    "src/app/register/candidate/form-fields.tsx"
+  ],
+  "interfaces": [
+    "POST /api/candidates with the JSON fields of CandidateFields -> 201 { created: true }, 200 { created: false }, 400, 401 or 500 { error: string }",
+    "src/lib/candidate-fields.ts: type CandidateFields = { name, username, title, bio, experience_level, work_preference, country, company, education, linkedin, github, availability, relocation: string; skills, languages, employment_type: string[] }",
+    "src/lib/candidate-fields.ts: missingCandidateFields(fields: Record<string, unknown>) -> string[]. It gives the names of the empty required fields, in the order of BE_R43. This file imports no Firebase code and no server code.",
+    "src/server/profiles.ts: createCandidate(uid: string, fields: CandidateFields) -> Promise<{ created: boolean }>",
+    "src/server/candidate-index.ts: indexCandidate(docId: string, fields: CandidateFields) -> Promise<void>. It never rejects. It loads `@/utils/qdrant/client` with a dynamic import. Tests replace that module with vi.mock.",
+    "Qdrant calls that candidate-index.ts may use, so that the tests can have a fake: ensureCollection(), buildEmbeddingText(fields), and qdrant.upsert(COLLECTION_NAME, { points: [{ id, vector: { text, model: EMBEDDING_MODEL }, payload }] }).",
+    "Firestore calls that createCandidate may use: collection(\"candidates\").where(\"auth_user_id\", \"==\", uid).limit(1).get() -> { empty }, and collection(\"candidates\").doc(uid).create(data). If the document exists, create() rejects with { code: 6 }.",
+    "created_at is FieldValue.serverTimestamp() from firebase-admin/firestore. A test compares it with isEqual.",
+    "src/server/auth.ts: requireUser(request: Request) -> Promise<{ uid: string }>. The signature, the 401 and its text stay the same. For a refused token it calls console.error one time with two strings: \"ID token refused:\" and the reason. For the code \"auth/id-token-expired\" it writes nothing. Tests replace adminAuth of `@/server/firebase/admin` with vi.mock.",
+    "src/lib/sign-up.ts: accountForSignUp({ currentUser, create, signIn }) -> Promise<U>. The signature stays the same. If signIn rejects with the code \"auth/wrong-password\" or \"auth/invalid-credential\", it rejects with ExistingAccountError. If signIn rejects with another error, it rejects with the same error object.",
+    "src/lib/sign-up.ts: the message of ExistingAccountError is \"This email already has an account. Log in with its password, or with Google or GitHub, and then open this page again.\"",
+    "Reused without a change: route and HttpError of src/server/http.ts, callApi of src/lib/api.ts, and signInErrorMessage of src/lib/sign-up.ts."
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "YB2_AC1",
+      "rule": "The candidate registration page stores the profile through `POST /api/candidates`. It does not use Firestore. After the backend stores the profile, the page opens /candidate.",
+      "example": "`Asha` sends the form. The network tab shows `POST /api/candidates` with the answer 201, and the page opens /candidate.",
+      "notAllowed": "A call from this page to Firestore or to `/api/candidates/upsert`. A password that goes to our backend.",
+      "requirements": [
+        "BE_R11"
+      ],
+      "waived": "No automatic test. A person checks this rule by hand before the merge."
+    },
+    {
+      "id": "YB2_AC2",
+      "rule": "`POST /api/candidates` checks the ID token first. If the token is missing or not valid, the answer is 401. The account id comes only from the token.",
+      "example": "A complete body without the header `Authorization` gives 401, and the backend stores nothing.",
+      "notAllowed": "The backend reads or writes Firestore before the check. The backend uses `auth_user_id` from the body.",
+      "requirements": [
+        "BE_R11"
+      ]
+    },
+    {
+      "id": "YB2_AC3",
+      "rule": "The document is in `candidates` and has the same 19 fields as today. The backend sets `auth_user_id`, `initials` and `created_at`. Empty optional fields get the same values as today.",
+      "example": "`Asha Rao` sends no `bio`, `languages` or `relocation`. The document has `bio` empty, `languages` `[]`, `relocation` `No` and `initials` `AR`.",
+      "notAllowed": "A new field or a missing field. `initials` or `created_at` from the body.",
+      "requirements": [
+        "BE_R11"
+      ]
+    },
+    {
+      "id": "YB2_AC4",
+      "rule": "`title` is free text. The backend stores it exactly as the person typed it.",
+      "example": "The title `Frontend Developer, React Developer` is one text in the document.",
+      "notAllowed": "A list of job roles. A check against a list of known titles.",
+      "requirements": [
+        "BE_R57"
+      ]
+    },
+    {
+      "id": "YB2_AC5",
+      "rule": "The backend refuses every candidate registration if one of the nine fields of BE_R43 is empty. A text with only spaces is empty. A list without entries is empty.",
+      "example": "A complete body without `skills`, with a valid token, gives 400. The backend stores nothing.",
+      "notAllowed": "A stored profile with an empty required field. A 500 for a body that is not correct.",
+      "requirements": [
+        "BE_R43"
+      ]
+    },
+    {
+      "id": "YB2_AC7",
+      "rule": "When the backend stores a new candidate, it updates the search index before it answers. The index entry has the same 16 fields and the same type of id as today.",
+      "example": "`Asha` registers as `u1`. The index entry has `firestoreDocId` `u1`, `name` `Asha` and her `skills`. A search on /recruiter/discover finds her.",
+      "notAllowed": "An index update from the browser. An index entry for a profile that the backend did not store.",
+      "requirements": [
+        "BE_R39"
+      ]
+    },
+    {
+      "id": "YB2_AC9",
+      "rule": "If the update of the search index fails or takes more than 5 seconds, the registration still succeeds. The server log shows the failure.",
+      "example": "`QDRANT_API_KEY` is wrong. The answer is 201, the profile is in `candidates`, and the page opens /candidate.",
+      "notAllowed": "A 500 because of Qdrant. A registration that waits without an end. The Qdrant key in the log or in the answer.",
+      "requirements": [
+        "BE_R62"
+      ]
+    },
+    {
+      "id": "YB2_AC10",
+      "rule": "One account gets at most one candidate profile, also if two requests come at the same time.",
+      "example": "`u1` sends two registrations at the same time. One answer is 201 and the other is 200. `candidates` has one document for `u1`.",
+      "notAllowed": "Two documents for one account after requests to the backend. A 500 for the second request.",
+      "requirements": [
+        "BE_R56"
+      ]
+    },
+    {
+      "id": "YB2_AC11",
+      "rule": "If an account with a candidate profile registers again, the profile and the search index stay unchanged. The page opens /candidate.",
+      "example": "The profile has the title `Designer`. The same account sends the title `Writer`. The answer is 200, and the title is still `Designer`.",
+      "notAllowed": "A changed field. An index entry with the new values. An error message for a second registration.",
+      "requirements": [
+        "BE_R27",
+        "BE_R56"
+      ]
+    },
+    {
+      "id": "YB2_AC12",
+      "rule": "If a signed-in account opens /register/candidate, the page uses that account and shows its email. Without a candidate profile, the page shows the minimal form. With a candidate profile, it shows two buttons: `Go to my page` and `Use another account`.",
+      "example": "The recruiter `asha@example.com` is signed in and has no candidate profile. She completes the minimal form, and the same account gets a candidate profile.",
+      "notAllowed": "The page asks a signed-in person for an email and a password, or creates a second Firebase account.",
+      "requirements": [
+        "BE_R27",
+        "BE_R56"
+      ],
+      "waived": "No automatic test. A person checks this rule by hand before the merge."
+    },
+    {
+      "id": "YB2_AC13",
+      "rule": "If the person has an account but the backend cannot store the profile, the page shows an error. It shows the minimal form and keeps all fields. The next try uses the same account.",
+      "example": "The server is stopped at the first try. The person starts it and sends the form again. The profile is stored, and Firebase has one account.",
+      "notAllowed": "A second Firebase account. The message that the email is already in use. Lost fields.",
+      "requirements": [
+        "BE_R41"
+      ]
+    },
+    {
+      "id": "YB2_AC14",
+      "rule": "The endpoint `/api/candidates/upsert` does not exist.",
+      "example": "`POST /api/candidates/upsert` gives 404.",
+      "notAllowed": "A public endpoint that writes to the search index without a sign-in check.",
+      "requirements": [
+        "BE_R32"
+      ],
+      "waived": "No automatic test. A person checks this rule by hand before the merge."
+    },
+    {
+      "id": "YB2_AC15",
+      "rule": "An unexpected error of Firestore gives 500 and a general text. The backend then does not update the search index.",
+      "example": "Firestore fails with `internal detail 42`. The answer is 500 and `{ \"error\": \"Something went wrong. Try again.\" }`.",
+      "notAllowed": "An answer with the internal text. An index entry for a candidate who is not in `candidates`.",
+      "requirements": [
+        "BE_R11",
+        "BE_R41"
+      ]
+    },
+    {
+      "id": "YB2_AC16",
+      "rule": "After sign-in with Google or GitHub, an account without a candidate profile sees the minimal form. It is one page with the nine fields of BE_R43. The name comes from the account, and the person can change it. `name` and `username` are required there too. The closed section `More details (optional)` has the other seven fields.",
+      "example": "`Asha Rao` selects `Register with Google`. The field for the name shows `Asha Rao`. She leaves `username` empty, and the page refuses the form.",
+      "notAllowed": "Three steps after sign-in with Google or GitHub. A stored profile with an empty `username`. A required field in `More details (optional)`.",
+      "requirements": [
+        "BE_R44",
+        "BE_R43"
+      ]
+    },
+    {
+      "id": "YB2_AC17",
+      "rule": "If `firebase-admin` refuses an ID token, the backend writes one entry with the reason to the server log. It writes nothing for an expired token. The log never has the token or a value from the token. The answer stays 401 with the same text.",
+      "example": "Google does not answer. The log has `auth/argument-error` and `getaddrinfo ENOTFOUND www.googleapis.com`. The answer is 401 and `{ \"error\": \"Your login is not valid. Log in again.\" }`.",
+      "notAllowed": "The token or a decoded value of it in the log. A log entry for an expired token or for a missing token. The reason in the answer.",
+      "requirements": []
+    },
+    {
+      "id": "YB2_AC18",
+      "rule": "If the email has an account and Firebase refuses the password, the page says that the account exists and shows a link to /login. The codes for this are `auth/wrong-password` and `auth/invalid-credential`. For each other sign-in error, the page shows the real error without the link. This is true for both registration pages.",
+      "example": "The email `asha@example.com` has an account, and the network fails at the sign-in. The page shows the error for `auth/network-request-failed`.",
+      "notAllowed": "The advice to log in with the password when the network fails, when the account is disabled, or after too many tries.",
+      "requirements": []
+    }
+  ],
+  "testCases": [
+    {
+      "id": "YB2_T1",
+      "criterion": "YB2_AC1",
+      "given": "Manual check: a private browser window with the network tab open.",
+      "when": "A new candidate registers with the form.",
+      "then": "The page opens /candidate. It calls `POST /api/candidates`, and it does not call Firestore.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T2",
+      "criterion": "YB2_AC2",
+      "given": "A complete body, but no header `Authorization`.",
+      "when": "The request calls `POST /api/candidates`.",
+      "then": "The answer is 401. The backend does not read Firestore and stores nothing.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T3",
+      "criterion": "YB2_AC2",
+      "given": "`firebase-admin` refuses the token because it is expired.",
+      "when": "The request calls `POST /api/candidates` with a complete body.",
+      "then": "The answer is 401, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T4",
+      "criterion": "YB2_AC2",
+      "given": "A valid token of `u1`, and a complete body that also has `auth_user_id` `u2`.",
+      "when": "The request calls `POST /api/candidates`.",
+      "then": "The stored profile has `auth_user_id` `u1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T5",
+      "criterion": "YB2_AC3",
+      "given": "`u1` has a password and no profile. All fields are filled in, and the name is `Asha Rao`.",
+      "when": "`u1` calls `POST /api/candidates`.",
+      "then": "The answer is 201 with `created` true. The document has exactly the 19 fields, with `initials` `AR` and the server time in `created_at`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T6",
+      "criterion": "YB2_AC3",
+      "given": "The body has only the nine required fields.",
+      "when": "`u1` calls `POST /api/candidates`.",
+      "then": "`bio`, `company`, `education`, `linkedin` and `github` are empty texts. `languages` is `[]`, and `relocation` is `No`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T7",
+      "criterion": "YB2_AC3",
+      "given": "A complete body that also has `initials` `ZZ`, `created_at` `2020-01-01` and `admin` true.",
+      "when": "`u1` calls `POST /api/candidates`.",
+      "then": "The document has the initials of the name and the server time. It has no field `admin`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T8",
+      "criterion": "YB2_AC4",
+      "given": "The title is `Frontend Developer, React Developer`.",
+      "when": "`u1` calls `POST /api/candidates`.",
+      "then": "The document has exactly this text in `title`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T9",
+      "criterion": "YB2_AC5",
+      "given": "One of the nine required fields is missing. The test does this for each field.",
+      "when": "`u1` calls `POST /api/candidates`.",
+      "then": "Each answer is 400 with `error`, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T10",
+      "criterion": "YB2_AC5",
+      "given": "The name is three spaces, the title is three spaces, `skills` is `[]`, or `employment_type` is `[]`.",
+      "when": "`u1` calls `POST /api/candidates`.",
+      "then": "Each answer is 400, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T11",
+      "criterion": "YB2_AC5",
+      "given": "`skills` is the text `React`, `skills` is `[5]`, or `bio` is the number 5.",
+      "when": "The account calls `POST /api/candidates`.",
+      "then": "Each answer is 400, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T12",
+      "criterion": "YB2_AC5",
+      "given": "The body is not JSON, or it is `null`.",
+      "when": "The request calls `POST /api/candidates` with a valid token.",
+      "then": "The answer is 400, not 500.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T13",
+      "criterion": "YB2_AC5",
+      "given": "The name and the title are empty. The other required fields are filled in.",
+      "when": "The page asks `missingCandidateFields` which fields are empty.",
+      "then": "It gives `name` and `title`. The page uses the same rules as the backend.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T39",
+      "criterion": "YB2_AC16",
+      "given": "The token says that the person used `google.com` or `github.com`. `name` or `username` is empty or missing.",
+      "when": "The account calls `POST /api/candidates`.",
+      "then": "Each answer is 400, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T40",
+      "criterion": "YB2_AC16",
+      "given": "Manual check: a Google account with a display name and without a candidate profile.",
+      "when": "The person selects `Register with Google`.",
+      "then": "One page shows the nine fields of BE_R43. The name is filled in, and the person can change it. `More details (optional)` is closed.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T41",
+      "criterion": "YB2_AC16",
+      "given": "Manual check: the minimal form is open, and all required fields except `username` are filled in.",
+      "when": "The person sends the form, fills in `username`, and sends the form again.",
+      "then": "The page refuses the first try and sends no request. The second try stores the profile and opens /candidate.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T42",
+      "criterion": "YB2_AC16",
+      "given": "Manual check: the minimal form is open, and the nine fields are filled in.",
+      "when": "The person opens `More details (optional)`, fills in the seven fields, and sends the form.",
+      "then": "The page opens /candidate. The profile in `candidates` has the values of all seven fields.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T43",
+      "criterion": "YB2_AC16",
+      "given": "Manual check: a GitHub account without a display name and without a candidate profile.",
+      "when": "The person selects `Register with GitHub`, and sends the minimal form without a name.",
+      "then": "The field for the name is empty at the start. The page refuses the form until the person enters a name.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T18",
+      "criterion": "YB2_AC7",
+      "given": "`u1` has the name `Asha` and no profile.",
+      "when": "`u1` calls `POST /api/candidates`.",
+      "then": "The backend updates the index one time, after it stores the profile. The entry has `firestoreDocId` `u1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T19",
+      "criterion": "YB2_AC7",
+      "given": "A candidate with all fields filled in.",
+      "when": "The backend updates the index.",
+      "then": "The entry has exactly the 16 fields of today. Two updates for the same document id use the same entry id.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T20",
+      "criterion": "YB2_AC7",
+      "given": "Manual check: a new candidate registered with the title `Glass Designer`.",
+      "when": "A person searches for `Glass Designer` on /recruiter/discover.",
+      "then": "The candidate is in the results.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T22",
+      "criterion": "YB2_AC9",
+      "given": "Qdrant refuses the update.",
+      "when": "`u1` calls `POST /api/candidates` with a complete body.",
+      "then": "The answer is 201, and the profile is stored. The server log has one error.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T23",
+      "criterion": "YB2_AC9",
+      "given": "Qdrant never answers.",
+      "when": "5 seconds pass after the start of the index update.",
+      "then": "`indexCandidate` ends without an error for the caller, and the log shows the failure.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T24",
+      "criterion": "YB2_AC9",
+      "given": "The Qdrant code cannot load, because `QDRANT_URL` is not a correct address.",
+      "when": "`u1` calls `POST /api/candidates` with a complete body.",
+      "then": "The answer is 201, and the profile is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T25",
+      "criterion": "YB2_AC9",
+      "given": "The error of Qdrant has an extra field with the text `FAKE-KEY-1`.",
+      "when": "The backend writes the failure to the log.",
+      "then": "The log and the answer do not contain `FAKE-KEY-1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T26",
+      "criterion": "YB2_AC9",
+      "given": "Manual check: `QDRANT_API_KEY` in `.env` is wrong, and the server was started again.",
+      "when": "A new candidate registers.",
+      "then": "The page opens /candidate, and the profile is in `candidates`.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T27",
+      "criterion": "YB2_AC10",
+      "given": "`u1` has no candidate profile.",
+      "when": "`u1` sends two registrations at the same time.",
+      "then": "One answer is 201 and the other is 200. There is one document, and the backend updates the index one time.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T28",
+      "criterion": "YB2_AC10",
+      "given": "`u1` has an old candidate profile with a random document id.",
+      "when": "`u1` registers again.",
+      "then": "The answer is 200. The backend creates no document `candidates/u1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T29",
+      "criterion": "YB2_AC11",
+      "given": "The profile of `u1` has the title `Designer`.",
+      "when": "`u1` sends the title `Writer`.",
+      "then": "The answer is 200 with `created` false. The title is still `Designer`, and the backend does not call Qdrant.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T30",
+      "criterion": "YB2_AC11",
+      "given": "Manual check: a candidate with a password has a profile and is signed out.",
+      "when": "The person registers again with the same email and password, and a different profession.",
+      "then": "The page opens /candidate. The first profile is unchanged, and Firebase shows one account.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T31",
+      "criterion": "YB2_AC11",
+      "given": "Manual check: a candidate with a Google account has a profile and is signed out.",
+      "when": "The person selects `Register with Google`.",
+      "then": "The page opens /candidate at once. It does not ask for the profession.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T32",
+      "criterion": "YB2_AC12",
+      "given": "Manual check: a recruiter without a candidate profile is signed in.",
+      "when": "The recruiter opens /register/candidate and completes the minimal form.",
+      "then": "The form shows the email of the account and no password field. Firebase shows no second account, and the page opens /candidate.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T33",
+      "criterion": "YB2_AC12",
+      "given": "Manual check: a candidate with a profile is signed in.",
+      "when": "The candidate opens /register/candidate and tries each of the two buttons.",
+      "then": "`Go to my page` opens /candidate. `Use another account` signs the person out and shows the full step 1.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T34",
+      "criterion": "YB2_AC13",
+      "given": "Firestore fails at the first request of `u1` and works at the second request.",
+      "when": "`u1` sends the same registration two times.",
+      "then": "The first answer is 500. The second answer is 201, and there is one document for `u1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T35",
+      "criterion": "YB2_AC13",
+      "given": "Manual check: the app runs with `npm run build` and `npm start`. The three steps are filled in, and then the server is stopped.",
+      "when": "The person sends the form, starts the server, and sends the form again on the same page.",
+      "then": "The first try shows an error and the minimal form with the values of the person. The second try opens /candidate. Firebase shows one account.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T36",
+      "criterion": "YB2_AC13",
+      "given": "Manual check: the person filled in all 16 fields in the three steps. The first try created the account, but the backend failed.",
+      "when": "The person looks at the minimal form.",
+      "then": "It shows the email of the account, and no email or password field. `More details (optional)` is open, and all 16 fields keep their values.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T44",
+      "criterion": "YB2_AC13",
+      "given": "Manual check: a person with Google filled in the minimal form, and then the server is stopped.",
+      "when": "The person sends the form, starts the server, and sends the form again on the same page.",
+      "then": "The first try shows an error, and all fields keep their values. The second try opens /candidate.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T37",
+      "criterion": "YB2_AC14",
+      "given": "Manual check: the app runs.",
+      "when": "A person calls `POST /api/candidates/upsert`.",
+      "then": "The answer is 404.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    },
+    {
+      "id": "YB2_T38",
+      "criterion": "YB2_AC15",
+      "given": "Firestore fails with the text `internal detail 42`, at the search or at the creation.",
+      "when": "`u1` calls `POST /api/candidates` with a complete body.",
+      "then": "The answer is 500 with a general `error`. It does not contain `internal detail 42`. The backend does not call Qdrant.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T45",
+      "criterion": "YB2_AC17",
+      "given": "`firebase-admin` refuses the token with the code `auth/argument-error`. The message is `Error while making request: getaddrinfo ENOTFOUND www.googleapis.com`.",
+      "when": "A request with this token calls `requireUser`.",
+      "then": "The answer is 401 with `Your login is not valid. Log in again.`. The server log has one entry with the code and this message.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T46",
+      "criterion": "YB2_AC17",
+      "given": "`firebase-admin` refuses the token with the code `auth/id-token-expired`.",
+      "when": "A request with this token calls `requireUser`.",
+      "then": "The answer is 401 with the same text. The server log has no entry.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T47",
+      "criterion": "YB2_AC17",
+      "given": "The token is `fake-token-1`. The error has an `auth/` code, and its message and an extra field contain `fake-token-1`.",
+      "when": "A request with this token calls `requireUser`.",
+      "then": "The answer is 401, and the log has one entry. The log and the answer do not contain `fake-token-1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T48",
+      "criterion": "YB2_AC17",
+      "given": "The message is `Firebase ID token has incorrect \"aud\" (audience) claim. Expected \"yntern\" but got \"text-from-token\".`, with the code `auth/argument-error`.",
+      "when": "A request with this token calls `requireUser`.",
+      "then": "The answer is 401. The log says that the `aud` claim is incorrect, and it does not contain `text-from-token`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T49",
+      "criterion": "YB2_AC17",
+      "given": "The content of the token is damaged. The error is a `SyntaxError` without a code, and its message contains `text-from-token`.",
+      "when": "A request with this token calls `requireUser`.",
+      "then": "The answer is 401. The log has `SyntaxError`, and it does not contain `text-from-token`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T50",
+      "criterion": "YB2_AC17",
+      "given": "The error has an `auth/` code. Its message has 1,000 characters and some line breaks.",
+      "when": "A request with this token calls `requireUser`.",
+      "then": "The answer is 401. The log entry is one line, and it has at most 300 characters of the message.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T51",
+      "criterion": "YB2_AC17",
+      "given": "The request has no header `Authorization`.",
+      "when": "The request calls `requireUser`.",
+      "then": "The answer is 401 with `Log in to continue.`, as today. The server log has no entry.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T52",
+      "criterion": "YB2_AC18",
+      "given": "The email has an account. The sign-in fails with `auth/wrong-password` or `auth/invalid-credential`.",
+      "when": "A registration page calls `accountForSignUp`.",
+      "then": "The error is an `ExistingAccountError`. Its text is `This email already has an account. Log in with its password, or with Google or GitHub, and then open this page again.`",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T53",
+      "criterion": "YB2_AC18",
+      "given": "The email has an account. The sign-in fails with `auth/network-request-failed`, or with an error without a code.",
+      "when": "A registration page calls `accountForSignUp`.",
+      "then": "The page gets the same error, and not an `ExistingAccountError`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T54",
+      "criterion": "YB2_AC18",
+      "given": "The email has an account. The sign-in fails with `auth/user-disabled` or `auth/too-many-requests`.",
+      "when": "A registration page calls `accountForSignUp`.",
+      "then": "The page gets the same error, and not an `ExistingAccountError`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB2_T55",
+      "criterion": "YB2_AC18",
+      "given": "Manual check: an email has an account with a password, and the person is signed out.",
+      "when": "The person registers with this email and a wrong password, one time on each registration page.",
+      "then": "Each page shows the new text with a link to /login, and keeps the fields. Firebase shows no second account.",
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
+    }
+  ],
+  "risks": [
+    "If the index update fails, nothing tries it again. The candidate is then not in the search until a person runs `sync_qdrant.mjs`.",
+    "Old profiles without a name stay in `candidates` and stay out of the search index. This PR does not ask those persons for a name.",
+    "The minimal form and the two fixes for slice 1 make this PR larger than the estimate of 335 lines. The developer decided to keep one PR.",
+    "A browser tab that loaded the old page before the merge still writes to Firestore directly. Its call to `/api/candidates/upsert` gives 404. That candidate is stored, but is not in the search.",
+    "`/api/search` is public until slice 4, and it gives the document id of each result. For new candidates, this id is now the Firebase account id. The id gives no access, and `firestore.rules` already shows it to everyone.",
+    "`firestore.rules` stays open until the last PR. Until then, a person can still write a second candidate profile directly.",
+    "Firebase signs in a new account at once. The code must not change the form in the middle of a registration.",
+    "No DOM test library is installed. A person must check the page by hand, as in slice 1.",
+    "With `npm run dev`, a restart of the server can load the page again and empty the form. Use `npm run build` and `npm start` for the check of a new try.",
+    "A stranger can send many wrong tokens, and each one writes one entry to the server log. The limit of 300 characters keeps each entry small, but nothing limits the number.",
+    "The cut before ` but got ` depends on the text of `firebase-admin` 13.10.0. After an update of this package, a person must check the error messages again."
+  ],
+  "parts": [
+    {
+      "id": "YB2_P1",
+      "title": "The whole picture",
+      "today": "A candidate registers on /register/candidate in three steps. The browser writes the profile to Firestore directly. Then it calls a public endpoint that adds the candidate to the search for recruiters.",
+      "after": "The page sends the profile to our backend. The backend stores it and adds the candidate to the search. The public endpoint is gone. Registration with email and password keeps the three steps. With Google or GitHub, the person sees a shorter form.",
+      "needs": [],
+      "questions": [],
+      "choices": [],
+      "rules": [
+        "YB2_AC1"
+      ]
+    },
+    {
+      "id": "YB2_P2",
+      "title": "The fields that a candidate fills in",
+      "today": "Only the page checks the required fields. After sign-in with Google or GitHub, the page goes directly to step 2 and never asks for the name or the username.",
+      "after": "Nine fields are required for every candidate, and the page and the backend use the same rules. After sign-in with Google or GitHub, the page shows the minimal form. It is one page with the nine fields, and a closed section for the seven optional fields.",
+      "needs": [
+        "YB2_P1"
+      ],
+      "questions": [],
+      "choices": [
+        "YB2_C1",
+        "YB2_C3",
+        "YB2_C11"
+      ],
+      "rules": [
+        "YB2_AC5",
+        "YB2_AC16",
+        "YB2_AC4"
+      ]
+    },
+    {
+      "id": "YB2_P3",
+      "title": "The backend stores the profile",
+      "today": "The browser creates a document in `candidates` with a random id. It sets the account id, the initials and the time itself.",
+      "after": "The page sends the ID token, which proves who the person is. The backend checks it and stores the same 19 fields. It sets the account id, the initials and the time.",
+      "needs": [
+        "YB2_P2"
+      ],
+      "questions": [],
+      "choices": [
+        "YB2_C4"
+      ],
+      "rules": [
+        "YB2_AC2",
+        "YB2_AC3"
+      ]
+    },
+    {
+      "id": "YB2_P4",
+      "title": "The candidate appears in the search",
+      "today": "The browser calls `/api/candidates/upsert` after it stores the profile. This endpoint updates Qdrant, the search index. Everyone can call it. It refuses a candidate without a name.",
+      "after": "The backend updates Qdrant itself, directly after it stores the profile. Every new candidate has a name, so the backend sends every new candidate to Qdrant. If Qdrant fails or is slow, the registration still succeeds.",
+      "needs": [
+        "YB2_P3"
+      ],
+      "questions": [],
+      "choices": [
+        "YB2_C5",
+        "YB2_C6"
+      ],
+      "rules": [
+        "YB2_AC7",
+        "YB2_AC9",
+        "YB2_AC14"
+      ]
+    },
+    {
+      "id": "YB2_P5",
+      "title": "The person already has an account or a profile",
+      "today": "The page does not look at who is signed in. A second registration with Google or GitHub stores a second profile.",
+      "after": "The page uses the signed-in account. Without a candidate profile, the person sees the minimal form. The backend keeps the first candidate profile and never adds a second one.",
+      "needs": [
+        "YB2_P2",
+        "YB2_P3",
+        "YB2_P4"
+      ],
+      "questions": [],
+      "choices": [
+        "YB2_C7",
+        "YB2_C8",
+        "YB2_C9",
+        "YB2_C10"
+      ],
+      "rules": [
+        "YB2_AC12",
+        "YB2_AC11",
+        "YB2_AC10"
+      ]
+    },
+    {
+      "id": "YB2_P6",
+      "title": "When something fails",
+      "today": "If the account is created but the profile is not stored, a new try fails. Firebase says that the email is already in use. If an email has an account, each failed sign-in gives the advice to log in with the password. If the backend refuses a token, the server log does not show the reason.",
+      "after": "The page shows the error and the minimal form, keeps all fields, and uses the account that exists for the next try. Both registration pages give the advice to log in only if Firebase refuses the password. The server log shows why a token was refused, but never the token.",
+      "needs": [
+        "YB2_P5"
+      ],
+      "questions": [],
+      "choices": [
+        "YB2_C12",
+        "YB2_C13"
+      ],
+      "rules": [
+        "YB2_AC13",
+        "YB2_AC15",
+        "YB2_AC18",
+        "YB2_AC17"
+      ]
+    }
+  ],
+  "choices": [
+    {
+      "id": "YB2_C1",
+      "topic": "Values with only spaces",
+      "choice": "A required text with only spaces is empty. The backend stores all other values exactly as the person typed them.",
+      "why": "This follows slice 1 (YB1_C4)."
+    },
+    {
+      "id": "YB2_C3",
+      "topic": "Other checks of the values",
+      "choice": "The backend refuses a value of the wrong type, such as a number in `bio`. It does not check the option lists or the maximum lengths.",
+      "why": "BE_R43 asks only for the required fields. A wrong type can break the profile page and the search index."
+    },
+    {
+      "id": "YB2_C11",
+      "topic": "How the code makes two forms from the same fields",
+      "choice": "Each field is one component in `src/app/register/candidate/form-fields.tsx`. The three steps and the minimal form use the same components and the same values.",
+      "why": "The two forms cannot become different by accident. If the page changes the form, the values stay."
+    },
+    {
+      "id": "YB2_C4",
+      "topic": "How the backend prevents a second profile",
+      "choice": "The backend searches for the account id first. If there is no profile, it creates a document with the account id as the document id.",
+      "why": "This follows slice 1 (YB1_C6). Old profiles keep their random ids. The public search shows the account id of new candidates until slice 4."
+    },
+    {
+      "id": "YB2_C5",
+      "topic": "How long the registration waits for the search index",
+      "choice": "The backend waits for Qdrant for at most 5 seconds. Then it writes the failure to the log and answers.",
+      "why": "Without a limit, Qdrant can block the request for 300 seconds. The host can then stop it, and the person sees an error for a stored profile."
+    },
+    {
+      "id": "YB2_C6",
+      "topic": "When the backend loads the Qdrant code",
+      "choice": "The backend loads the Qdrant code only when it updates the index.",
+      "why": "The code stops with an error if `QDRANT_URL` is not a correct address. This error must not stop a registration."
+    },
+    {
+      "id": "YB2_C7",
+      "topic": "A signed-in person without a candidate profile",
+      "choice": "Each signed-in account without a candidate profile sees the minimal form, also an account with a password. The form shows the email and a button `Use another account`. That button signs the person out, empties the name and the password, and shows step 1.",
+      "why": "The person has an account, so the page needs only the profile fields. One form for all signed-in accounts is simpler. The name can come from the old account, so the page must not keep it for another account."
+    },
+    {
+      "id": "YB2_C8",
+      "topic": "A signed-in person with a candidate profile",
+      "choice": "The page shows a message with two buttons. `Go to my page` opens /candidate. `Use another account` signs the person out.",
+      "why": "This follows slice 1 (YB1_Q3). A person who registers again with the form, Google or GitHub goes directly to /candidate."
+    },
+    {
+      "id": "YB2_C9",
+      "topic": "An email that already has an account",
+      "choice": "The page signs in with the email and the password of the form. If the sign-in fails, it stays on step 3 and keeps all fields. If Firebase refuses the password, it shows a message with a link to /login. For each other error, it shows the real error without the link.",
+      "why": "This follows slice 1 (YB1_Q4) and the answer to YB2_Q3. The person is not signed in, so the minimal form is not possible here."
+    },
+    {
+      "id": "YB2_C10",
+      "topic": "Accounts that already have two candidate profiles",
+      "choice": "The backend adds no profile and deletes nothing.",
+      "why": "This follows slice 1 (YB1_C7). To delete data is a decision for a person."
+    },
+    {
+      "id": "YB2_C12",
+      "topic": "The form after the backend cannot store the profile",
+      "choice": "The page changes from step 3 to the minimal form, with the error and all values. If an optional field has a value, `More details (optional)` is open.",
+      "why": "The person is signed in now, and each signed-in account sees the minimal form. Step 1 then needs no second version without email and password. The open section shows that no value is lost."
+    },
+    {
+      "id": "YB2_C13",
+      "topic": "What is safe in the log for a refused token",
+      "choice": "If the error code starts with `auth/`, the log has the code and the message. The backend cuts the message before ` but got `, removes the token, and keeps one line of at most 300 characters. For all other errors, the log has only the name of the error. The log never has the error object or the stack.",
+      "why": "The message of `firebase-admin` can repeat values from the token after ` but got `. A damaged token can give a `SyntaxError` with decoded text. The code alone is not enough, because it is the same when Google does not answer."
+    }
+  ],
+  "qaLog": [
+    {
+      "topic": "YB2_S1: The size of this PR",
+      "resolution": "One PR, as the spec says. The endpoint, the search index and the page change together."
+    },
+    {
+      "topic": "YB2_Q1, part 1: What does the page show after sign-in with Google or GitHub?",
+      "resolution": "A minimal form for the name, the username and the relevant details. It is one page with the nine fields of BE_R43: name (filled in from the account), username, title, skills, experience level, work preference, country, employment type and availability. A closed section `More details (optional)` has the other seven: bio, company, education, linkedin, github, languages and relocation. Registration with email and password keeps the three steps."
+    },
+    {
+      "topic": "YB2_Q1: Does the page ask for the name and the username after sign-in with Google or GitHub?",
+      "resolution": "Yes, in the minimal form (see part 1). The name and the username are both required, also for an account that uses Google or GitHub. So the nine fields of BE_R43 are required for every candidate, and the backend does not need the sign-in provider. This replaces the exception of BE_R44."
+    },
+    {
+      "topic": "YB2_Q2: Does this PR also add a log line to `requireUser` when `firebase-admin` refuses a token?",
+      "resolution": "Yes, in this PR. `requireUser` writes the reason to the server log, but not for an expired token, and never the token itself. The answer stays 401. This needs a new rule, a new test in a new file (src/server/auth.test.ts is locked), and src/server/auth.ts in the list of files."
+    },
+    {
+      "topic": "YB2_Q3: Does this PR also correct the message of `accountForSignUp` when the sign-in fails for another reason than a wrong password?",
+      "resolution": "Yes, in this PR, for both registration pages. The message that the email already has an account shows only if Firebase refuses the password (auth/wrong-password or auth/invalid-credential). In all other cases the page shows the real error. The message also names Google and GitHub: `This email already has an account. Log in with its password, or with Google or GitHub, and then open this page again.` The locked tests of slice 1 stay unchanged and pass."
+    },
+    {
+      "topic": "Corrections to the requirements in slices.json",
+      "resolution": "A plan cannot change `slices.json`, so BE_R39, BE_R43, BE_R44 and the check of slice 2 keep their old text there. The corrected shared spec and this plan replace them. To check a second registration with Google, log out and register with the same account: the page opens /candidate at once. To check a different profession, use an account with a password."
+    }
+  ],
+  "specEdits": [
+    {
+      "old": "because nothing stores it. `name` and `username` can be empty for a candidate who uses Google or GitHub.",
+      "new": "because nothing stores it. `name` and `username` are also required for a candidate who uses Google or GitHub. After that sign-in, the page shows a minimal form with the nine required fields of a candidate. This replaces BE_R44, the exception in BE_R43, and the check of slice 2 that leaves `username` empty.",
+      "why": "YB2_Q1: the developer decided that the name and the username are required for every candidate."
+    },
+    {
+      "old": "the registration still succeeds. As today, a candidate without a name is stored, but is not in the search index.",
+      "new": "the registration still succeeds. Every new candidate has a name, so the backend adds every new candidate to the index. This replaces the last sentence of BE_R39.",
+      "why": "YB2_Q1: the developer decided that the name and the username are required for every candidate."
+    }
+  ],
+  "status": "finalized",
+  "finalizedAt": "2027-01-01T17:49:59+00:00"
+}
