@@ -31,7 +31,7 @@ We need to build a backend for it first, and then let's have frontend and backen
 - Without sign-in, all candidate and recruiter pages show a message and a link to /login.
 - All recruiter pages show a message and a link to /register/recruiter to a signed-in account without a recruiter profile.
 - When a recruiter registers with Google or GitHub, the page asks for the company first. If the account has no display name, the page also asks for the name. Then the backend stores the profile.
-- The backend checks the same required fields as the form today, but not the `username` of a recruiter, because nothing stores it. `name` and `username` can be empty for a candidate who uses Google or GitHub.
+- The backend checks the same required fields as the form today, but not the `username` of a recruiter, because nothing stores it. `name` and `username` are also required for a candidate who uses Google or GitHub. After that sign-in, the page shows a minimal form with the nine required fields of a candidate. This replaces BE_R44, the exception in BE_R43, and the check of slice 2 that leaves `username` empty.
 - If the backend cannot store a profile, a new try on the same page uses the account that exists.
 - A signed-in account without a recruiter profile can get one on /register/recruiter. The page creates no second account.
 - One account has at most one profile for each role. A second registration keeps the first profile, changes nothing, and opens the home page. A candidate can name several job roles in the text field `title`.
@@ -40,7 +40,7 @@ We need to build a backend for it first, and then let's have frontend and backen
 - An account without chats sees an empty state on both chat pages.
 - Only accounts with a recruiter profile can search the candidates.
 - Each type of login uses the same role check. A recruiter sees /recruiter.
-- PR 2 removes the public endpoint `/api/candidates/upsert`. The backend updates the search index when it stores a candidate. If that update fails, the registration still succeeds. As today, a candidate without a name is stored, but is not in the search index.
+- PR 2 removes the public endpoint `/api/candidates/upsert`. The backend updates the search index when it stores a candidate. If that update fails, the registration still succeeds. Every new candidate has a name, so the backend adds every new candidate to the index. This replaces the last sentence of BE_R39.
 - The three Qdrant scripts read `QDRANT_URL` and `QDRANT_API_KEY` from the environment. `sync_qdrant.mjs` reads Firestore with `firebase-admin`. `check_firebase.mjs` stays as it is.
 - Short route files stay in `src/app/api`. All other server code is in `src/server`. The test treats both as server code.
 
