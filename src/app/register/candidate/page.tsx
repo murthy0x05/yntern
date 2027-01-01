@@ -1,69 +1,212 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { auth, db } from "@/utils/firebase/client";
-import { createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, GithubAuthProvider } from "firebase/auth";
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
-import { CountrySelect } from "./country-select";
-import { SkillTagInput } from "./skill-tag-input";
+import { auth } from "@/utils/firebase/client";
+import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, GoogleAuthProvider, GithubAuthProvider, type User } from "firebase/auth";
+import { callApi } from "@/lib/api";
+import { missingCandidateFields, type CandidateFields, type RequiredCandidateField } from "@/lib/candidate-fields";
+import { accountForSignUp, ExistingAccountError, signInErrorMessage } from "@/lib/sign-up";
+import {
+  AvailabilityField,
+  BioField,
+  CompanyField,
+  CountryField,
+  EducationField,
+  EmploymentTypeField,
+  ExperienceField,
+  FieldRow,
+  GithubField,
+  LABEL_STYLE,
+  LanguagesField,
+  LinkedinField,
+  NameField,
+  ProfessionField,
+  RelocationField,
+  SkillsField,
+  TextField,
+  UsernameField,
+  WorkPreferenceField,
+} from "./form-fields";
 
-const EXPERIENCE_LEVELS = [
-  "Student / Fresher",
-  "1–2 years",
-  "3–5 years",
-  "5–10 years",
-  "10+ years",
+// What the page shows. Only the last two views have a signed-in account.
+type View =
+  | { name: "checking" }
+  | { name: "threeSteps" }
+  | { name: "minimalForm"; user: User }
+  | { name: "alreadyCandidate"; user: User };
+
+const EMPTY_FIELDS: CandidateFields = {
+  name: "",
+  username: "",
+  title: "",
+  skills: [],
+  bio: "",
+  experience_level: "",
+  work_preference: "",
+  country: "",
+  company: "",
+  education: "",
+  linkedin: "",
+  github: "",
+  languages: [],
+  employment_type: [],
+  availability: "",
+  relocation: "No",
+};
+
+const FIELD_LABELS: Record<RequiredCandidateField, string> = {
+  name: "Name",
+  username: "Username",
+  title: "Profession",
+  skills: "Skills",
+  experience_level: "Experience",
+  work_preference: "Work Preference",
+  country: "Country",
+  employment_type: "Employment Type",
+  availability: "Availability",
+};
+
+const STEP_2_FIELDS: RequiredCandidateField[] = [
+  "title",
+  "skills",
+  "experience_level",
+  "work_preference",
+  "country",
 ];
 
-const WORK_PREFERENCES = ["Remote", "On-site", "Hybrid", "Open to all"];
-const EMPLOYMENT_TYPES = ["Full-time", "Part-time", "Contract", "Internship"];
-const AVAILABILITY_OPTIONS = ["Immediately", "In 2 weeks", "In 1 month", "Open to offers"];
+const PRIMARY_BUTTON =
+  "bg-black text-white font-[Inter] text-[11px] font-semibold tracking-[0.05em] rounded-full py-3 hover:opacity-80 transition-opacity duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50";
+const BACK_BUTTON =
+  "flex-1 bg-transparent border border-[#cfc4c5] text-[#4c4546] font-[Inter] text-[11px] font-semibold tracking-[0.05em] rounded-full py-3 hover:border-black hover:text-black transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50";
+const SECONDARY_BUTTON =
+  "w-full bg-transparent border border-[#cfc4c5] text-[#1b1b1b] font-[Inter] text-[11px] font-semibold rounded-full py-2.5 hover:border-black hover:bg-[#eeeeee] transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50";
+
+async function isCandidate(user: User): Promise<boolean> {
+  try {
+    const { roles } = await callApi<{ roles: string[] }>(user, "/api/me");
+    return roles.includes("candidate");
+  } catch {
+    // The minimal form is safe here: the backend never adds a second profile.
+    return false;
+  }
+}
+
+// An account of GitHub can have no email.
+const accountLabel = (user: User) => user.email || user.displayName || "your account";
+
+const hasOptionalValue = (fields: CandidateFields) =>
+  [fields.bio, fields.company, fields.education, fields.linkedin, fields.github].some(Boolean) ||
+  fields.languages.length > 0 ||
+  fields.relocation !== "No";
+
+function ButtonIcon({ name }: { name: string }) {
+  return (
+    <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>
+      {name}
+    </span>
+  );
+}
+
+function MoreDetails({ startsOpen, children }: { startsOpen: boolean; children: React.ReactNode }) {
+  // Only the start value counts. If not, the section closes when the person empties a field.
+  const [open, setOpen] = useState(startsOpen);
+
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className={`${LABEL_STYLE} cursor-pointer`}>
+        More details <span className="normal-case font-normal">(optional)</span>
+      </summary>
+      <div className="flex flex-col gap-5 w-full mt-5">{children}</div>
+    </details>
+  );
+}
 
 export default function CandidateRegisterPage() {
-  // Step 1 fields
-  const [name, setName] = useState("");
-  const [username, setUsername] = useState("");
+  const [fields, setFields] = useState<CandidateFields>(EMPTY_FIELDS);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
-  // Step 2 fields
-  const [profession, setProfession] = useState("");
-  const [skills, setSkills] = useState<string[]>([]);
-  const [bio, setBio] = useState("");
-  const [experienceLevel, setExperienceLevel] = useState("");
-  const [workPreference, setWorkPreference] = useState("");
-  const [country, setCountry] = useState("");
-  const [company, setCompany] = useState("");
-  const [education, setEducation] = useState("");
-
-  // Step 3 fields
-  const [linkedin, setLinkedin] = useState("");
-  const [github, setGithub] = useState("");
-  const [languages, setLanguages] = useState<string[]>([]);
-  const [employmentType, setEmploymentType] = useState<string[]>([]);
-  const [availability, setAvailability] = useState("");
-  const [relocation, setRelocation] = useState("No");
-
-  // UI state
   const [step, setStep] = useState(1);
   const [error, setError] = useState("");
+  const [showLoginLink, setShowLoginLink] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [oauthUser, setOauthUser] = useState<any>(null);
+  const [view, setView] = useState<View>({ name: "checking" });
+  // True while the page itself signs a person in. The listener below must not change the view then.
+  const registering = useRef(false);
   const router = useRouter();
 
+  const changeFields = (change: Partial<CandidateFields>) =>
+    setFields((previous) => ({ ...previous, ...change }));
+
+  const showMinimalForm = (user: User) => {
+    const name = user.displayName;
+    if (name?.trim()) setFields((previous) => ({ ...previous, name }));
+    setView({ name: "minimalForm", user });
+  };
+
   useEffect(() => {
-    if (error) {
+    return onAuthStateChanged(auth, async (user) => {
+      if (registering.current) return;
+      if (!user) {
+        // The name and the password can be of the account that signed out.
+        setFields((previous) => ({ ...previous, name: "" }));
+        setPassword("");
+        setStep(1);
+        setView({ name: "threeSteps" });
+        return;
+      }
+      setView({ name: "checking" });
+      const candidate = await isCandidate(user);
+      // The account can change during the request.
+      if (registering.current || auth.currentUser?.uid !== user.uid) return;
+      if (candidate) setView({ name: "alreadyCandidate", user });
+      else showMinimalForm(user);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (error && !showLoginLink) {
       const timer = setTimeout(() => setError(""), 5000);
       return () => clearTimeout(timer);
     }
-  }, [error]);
+  }, [error, showLoginLink]);
+
+  const showError = (message: string, withLoginLink = false) => {
+    setError(message);
+    setShowLoginLink(withLoginLink);
+  };
+
+  const startRegistering = () => {
+    registering.current = true;
+    setLoading(true);
+    showError("");
+  };
+
+  const stopRegistering = (err: unknown) => {
+    registering.current = false;
+    setLoading(false);
+    showError(signInErrorMessage(err, "Failed to register"), err instanceof ExistingAccountError);
+  };
+
+  const storeProfile = async (user: User) => {
+    await callApi(user, "/api/candidates", { method: "POST", body: fields });
+    router.push("/candidate");
+  };
+
+  // The backend refuses these values too, but the page checks them before Firebase creates an account.
+  const refuseMissingFields = (): boolean => {
+    const missing = missingCandidateFields(fields);
+    if (missing.length === 0) return false;
+    showError(`Please fill in: ${missing.map((field) => FIELD_LABELS[field]).join(", ")}`);
+    return true;
+  };
 
   const handleStep1Continue = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !username || !email || !password) {
-      setError("Please fill in all fields");
+    if (!fields.name.trim() || !fields.username.trim() || !email || !password) {
+      showError("Please fill in all fields");
       return;
     }
     setStep(2);
@@ -71,108 +214,88 @@ export default function CandidateRegisterPage() {
 
   const handleStep2Continue = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profession || skills.length === 0 || !experienceLevel || !workPreference || !country) {
-      setError("Please fill in all required fields and add at least one skill");
+    if (missingCandidateFields(fields).some((field) => STEP_2_FIELDS.includes(field))) {
+      showError("Please fill in all required fields and add at least one skill");
       return;
     }
     setStep(3);
   };
 
-  const toggleEmploymentType = (type: string) => {
-    setEmploymentType((prev) =>
-      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]
-    );
-  };
-
   const handleStep3Submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    setLoading(true);
-    setError("");
+    if (refuseMissingFields()) return;
+    startRegistering();
+
+    let user: User | null = null;
+    try {
+      user = await accountForSignUp<User>({
+        currentUser: auth.currentUser,
+        create: async () => (await createUserWithEmailAndPassword(auth, email, password)).user,
+        signIn: async () => (await signInWithEmailAndPassword(auth, email, password)).user,
+      });
+      await storeProfile(user);
+    } catch (err) {
+      // The account exists now. The minimal form keeps all fields and uses this account.
+      if (user) setView({ name: "minimalForm", user });
+      stopRegistering(err);
+    }
+  };
+
+  const handleMinimalForm = async (e: React.FormEvent, user: User) => {
+    e.preventDefault();
+    if (refuseMissingFields()) return;
+    startRegistering();
 
     try {
-      let userId: string;
-
-      if (oauthUser) {
-        // OAuth user — already authenticated, just need to create profile
-        userId = oauthUser.uid;
-      } else {
-        // Email/password user — create auth account first
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        userId = userCredential.user.uid;
-      }
-
-      const initials = name
-        .split(" ")
-        .map((n) => n[0])
-        .join("")
-        .substring(0, 2)
-        .toUpperCase() || "CN";
-
-      const candidateData = {
-        auth_user_id: userId,
-        name,
-        username,
-        title: profession,
-        skills,
-        bio: bio || "",
-        experience_level: experienceLevel,
-        work_preference: workPreference,
-        country,
-        company: company || "",
-        education: education || "",
-        linkedin: linkedin || "",
-        github: github || "",
-        languages: languages || [],
-        employment_type: employmentType || [],
-        availability: availability || "",
-        relocation: relocation || "No",
-        initials,
-        created_at: serverTimestamp(),
-      };
-
-      // Create candidate profile in Firestore
-      const docRef = await addDoc(collection(db, "candidates"), candidateData);
-
-      // Upsert candidate into Qdrant for vector search
-      try {
-        await fetch("/api/candidates/upsert", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            firestoreDocId: docRef.id,
-            ...candidateData,
-          }),
-        });
-      } catch (qdrantError) {
-        // Non-blocking — registration succeeds even if Qdrant is down
-        console.error("Qdrant upsert failed (non-blocking):", qdrantError);
-      }
-
-      router.push("/candidate");
-    } catch (err: any) {
-      setError(err.message || "Failed to register");
-      setLoading(false);
+      await storeProfile(user);
+    } catch (err) {
+      stopRegistering(err);
     }
   };
 
   const handleOAuth = async (providerName: "google" | "github") => {
+    startRegistering();
+
     try {
       const provider = providerName === "google" ? new GoogleAuthProvider() : new GithubAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      const user = result.user;
-
-      // Pre-fill name from OAuth profile if available
-      if (user.displayName) setName(user.displayName);
-      if (user.email) setEmail(user.email);
-
-      // Store the OAuth user and go to Step 2 to collect profile details
-      setOauthUser(user);
-      setStep(2);
-    } catch (err: any) {
-      setError(err.message || "Failed to sign in with provider");
+      const { user } = await signInWithPopup(auth, provider);
+      if (await isCandidate(user)) {
+        router.push("/candidate");
+        return;
+      }
+      showMinimalForm(user);
+      registering.current = false;
+      setLoading(false);
+    } catch (err) {
+      stopRegistering(err);
     }
   };
+
+  const handleSignOut = async () => {
+    setLoading(true);
+    showError("");
+
+    try {
+      // The listener then empties the name and the password, and shows step 1.
+      await signOut(auth);
+    } catch (err) {
+      showError(signInErrorMessage(err, "Failed to sign out"));
+    }
+    setLoading(false);
+  };
+
+  const form = { values: fields, onChange: changeFields };
+  const showsSteps = view.name === "threeSteps";
+
+  let title = "Welcome candidate";
+  let subtitle = "Begin your journey with Yntern.";
+  if (view.name === "minimalForm" || (showsSteps && step === 2)) {
+    title = "Build your profile";
+    subtitle = "Tell us about your skills so recruiters can find you.";
+  } else if (showsSteps && step === 3) {
+    title = "Just a few more details";
+    subtitle = "Help recruiters understand your preferences and availability.";
+  }
 
   return (
     <div className="bg-[#f9f9f9] text-[#1b1b1b] font-[Inter] text-base antialiased h-screen overflow-hidden flex">
@@ -180,7 +303,17 @@ export default function CandidateRegisterPage() {
       {error && (
         <div className="fixed top-8 left-1/2 -translate-x-1/2 z-50 bg-red-50 border border-red-200 text-red-600 pl-5 pr-3 py-2.5 rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.08)] text-sm font-[Inter] flex items-center gap-3 animate-in slide-in-from-top-4 fade-in duration-300">
           <span className="material-symbols-outlined text-[18px]">error</span>
-          <span className="mr-2">{error}</span>
+          <span className="mr-2">
+            {error}
+            {showLoginLink && (
+              <>
+                {" "}
+                <Link className="underline underline-offset-4 font-semibold" href="/login">
+                  Login
+                </Link>
+              </>
+            )}
+          </span>
           <button 
             onClick={() => setError("")}
             className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-red-100 transition-colors cursor-pointer text-red-500"
@@ -211,8 +344,9 @@ export default function CandidateRegisterPage() {
       </div>
 
       {/* Right Column: Registration Form */}
-      <div className="flex-1 flex flex-col justify-center items-center px-6 overflow-y-auto relative">
-        <div className="w-full max-w-md flex flex-col gap-4 py-8">
+      <div className="flex-1 flex flex-col items-center px-6 overflow-y-auto relative">
+        {/* my-auto and not justify-center: a long form must start at the top to scroll correctly. */}
+        <div className="w-full max-w-md flex flex-col gap-4 py-8 my-auto">
           {/* Header */}
           <div className="mb-2">
             <div className="flex items-center justify-between mb-2">
@@ -224,107 +358,137 @@ export default function CandidateRegisterPage() {
                   lineHeight: "1.2",
                 }}
               >
-                {step === 1 ? "Welcome candidate" : step === 2 ? "Build your profile" : "Just a few more details"}
+                {title}
               </h1>
-              <span className="px-2.5 py-0.5 bg-[#eef2ff] text-[#6366f1] rounded-full font-[Inter] text-[11px] font-semibold whitespace-nowrap ml-3">
-                Step {step} of 3
-              </span>
+              {showsSteps && (
+                <span className="px-2.5 py-0.5 bg-[#eef2ff] text-[#6366f1] rounded-full font-[Inter] text-[11px] font-semibold whitespace-nowrap ml-3">
+                  Step {step} of 3
+                </span>
+              )}
             </div>
-            <p className="font-[Inter] text-sm text-[#4c4546] mt-1">
-              {step === 1
-                ? "Begin your journey with Yntern."
-                : step === 2
-                ? "Tell us about your skills so recruiters can find you."
-                : "Help recruiters understand your preferences and availability."}
-            </p>
+            <p className="font-[Inter] text-sm text-[#4c4546] mt-1">{subtitle}</p>
           </div>
 
+          {view.name === "checking" && (
+            <p className="font-[Inter] text-sm text-[#4c4546]">
+              Checking your account...
+            </p>
+          )}
+
+          {/* A signed-in account with a candidate profile */}
+          {view.name === "alreadyCandidate" && (
+            <div className="flex flex-col gap-3 w-full">
+              <p className="font-[Inter] text-sm text-[#4c4546]">
+                <span className="font-semibold text-black">{accountLabel(view.user)}</span>{" "}
+                already has a candidate profile.
+              </p>
+              <button
+                className={`w-full mt-3 ${PRIMARY_BUTTON}`}
+                type="button"
+                disabled={loading}
+                onClick={() => router.push("/candidate")}
+              >
+                Go to my page
+                <ButtonIcon name="arrow_forward" />
+              </button>
+              <button
+                className={SECONDARY_BUTTON}
+                type="button"
+                disabled={loading}
+                onClick={handleSignOut}
+              >
+                Use another account
+              </button>
+            </div>
+          )}
+
+          {/* A signed-in account without a candidate profile */}
+          {view.name === "minimalForm" && (
+            <form
+              className="flex flex-col gap-5 w-full"
+              onSubmit={(e) => handleMinimalForm(e, view.user)}
+            >
+              <p className="font-[Inter] text-sm text-[#4c4546]">
+                You are signed in as{" "}
+                <span className="font-semibold text-black">{accountLabel(view.user)}</span>.
+                Complete your candidate profile.
+              </p>
+              <FieldRow>
+                <NameField {...form} label="Name *" />
+                <UsernameField {...form} label="Username *" />
+              </FieldRow>
+              <FieldRow>
+                <ProfessionField {...form} />
+                <ExperienceField {...form} />
+              </FieldRow>
+              <SkillsField {...form} />
+              <FieldRow>
+                <WorkPreferenceField {...form} />
+                <CountryField {...form} />
+              </FieldRow>
+              <EmploymentTypeField {...form} />
+              <FieldRow>
+                <AvailabilityField {...form} />
+              </FieldRow>
+              <MoreDetails startsOpen={hasOptionalValue(fields)}>
+                <BioField {...form} />
+                <FieldRow>
+                  <CompanyField {...form} />
+                  <EducationField {...form} />
+                </FieldRow>
+                <FieldRow>
+                  <LinkedinField {...form} />
+                  <GithubField {...form} />
+                </FieldRow>
+                <LanguagesField {...form} />
+                <FieldRow>
+                  <RelocationField {...form} />
+                </FieldRow>
+              </MoreDetails>
+              <button className={`w-full mt-3 ${PRIMARY_BUTTON}`} type="submit" disabled={loading}>
+                {loading ? "Saving..." : "Continue"}
+                {!loading && <ButtonIcon name="arrow_forward" />}
+              </button>
+              <button
+                className={SECONDARY_BUTTON}
+                type="button"
+                disabled={loading}
+                onClick={handleSignOut}
+              >
+                Use another account
+              </button>
+            </form>
+          )}
+
           {/* Step 1: Account Basics */}
-          {step === 1 && (
+          {showsSteps && step === 1 && (
             <>
               <form className="flex flex-col gap-5 w-full" onSubmit={handleStep1Continue}>
-                <div className="flex flex-row gap-5 w-full">
-                  <div className="flex flex-col gap-2 flex-1">
-                    <label
-                      className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                      htmlFor="name"
-                    >
-                      Name
-                    </label>
-                    <input
-                      className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none"
-                      id="name"
-                      name="name"
-                      placeholder="e.g. Pavan Kumar"
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-2 flex-1">
-                    <label
-                      className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                      htmlFor="username"
-                    >
-                      Username
-                    </label>
-                    <input
-                      className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none"
-                      id="username"
-                      name="username"
-                      placeholder="e.g. pavankumar"
-                      type="text"
-                      required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="email"
-                  >
-                    Email Address
-                  </label>
-                  <input
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none"
-                    id="email"
-                    name="email"
-                    placeholder="candidate@yntern.com"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="password"
-                  >
-                    Password
-                  </label>
-                  <input
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none"
-                    id="password"
-                    name="password"
-                    placeholder="••••••••"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-                <button
-                  className="w-full bg-black text-white font-[Inter] text-[11px] font-semibold tracking-[0.05em] rounded-full py-3 mt-3 hover:opacity-80 transition-opacity duration-300 flex items-center justify-center gap-2 cursor-pointer"
-                  type="submit"
-                >
+                <FieldRow>
+                  <NameField {...form} />
+                  <UsernameField {...form} />
+                </FieldRow>
+                <TextField
+                  id="email"
+                  label="Email Address"
+                  placeholder="candidate@yntern.com"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={setEmail}
+                />
+                <TextField
+                  id="password"
+                  label="Password"
+                  placeholder="••••••••"
+                  type="password"
+                  required
+                  value={password}
+                  onChange={setPassword}
+                />
+                <button className={`w-full mt-3 ${PRIMARY_BUTTON}`} type="submit" disabled={loading}>
                   Continue
-                  <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>
-                    arrow_forward
-                  </span>
+                  <ButtonIcon name="arrow_forward" />
                 </button>
               </form>
 
@@ -340,8 +504,9 @@ export default function CandidateRegisterPage() {
               {/* Social Logins */}
               <div className="flex flex-col gap-3 w-full">
                 <button
-                  className="w-full bg-transparent border border-[#cfc4c5] text-[#1b1b1b] font-[Inter] text-[11px] font-semibold rounded-full py-2.5 hover:border-black hover:bg-[#eeeeee] transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full bg-transparent border border-[#cfc4c5] text-[#1b1b1b] font-[Inter] text-[11px] font-semibold rounded-full py-2.5 hover:border-black hover:bg-[#eeeeee] transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   type="button"
+                  disabled={loading}
                   onClick={() => handleOAuth("google")}
                 >
                   <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
@@ -353,8 +518,9 @@ export default function CandidateRegisterPage() {
                   Register with Google
                 </button>
                 <button
-                  className="w-full bg-transparent border border-[#cfc4c5] text-[#1b1b1b] font-[Inter] text-[11px] font-semibold rounded-full py-2.5 hover:border-black hover:bg-[#eeeeee] transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full bg-transparent border border-[#cfc4c5] text-[#1b1b1b] font-[Inter] text-[11px] font-semibold rounded-full py-2.5 hover:border-black hover:bg-[#eeeeee] transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   type="button"
+                  disabled={loading}
                   onClick={() => handleOAuth("github")}
                 >
                   <svg aria-hidden="true" className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
@@ -382,312 +548,65 @@ export default function CandidateRegisterPage() {
           )}
 
           {/* Step 2: Work & Skills */}
-          {step === 2 && (
+          {showsSteps && step === 2 && (
             <form className="flex flex-col gap-5 w-full" onSubmit={handleStep2Continue}>
-              <div className="flex flex-row gap-5 w-full">
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="profession"
-                  >
-                    Profession *
-                  </label>
-                  <input
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none"
-                    id="profession"
-                    name="profession"
-                    placeholder="e.g. Full-Stack Developer"
-                    type="text"
-                    required
-                    value={profession}
-                    onChange={(e) => setProfession(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="experience"
-                  >
-                    Experience *
-                  </label>
-                  <select
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] focus:ring-0 focus:border-black transition-colors outline-none cursor-pointer"
-                    id="experience"
-                    required
-                    value={experienceLevel}
-                    onChange={(e) => setExperienceLevel(e.target.value)}
-                  >
-                    <option disabled value="">Select level</option>
-                    {EXPERIENCE_LEVELS.map((level) => (
-                      <option key={level} value={level}>{level}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <label
-                  className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                >
-                  Skills *
-                </label>
-                <SkillTagInput skills={skills} onChange={setSkills} />
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <label
-                  className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                  htmlFor="bio"
-                >
-                  Bio / Summary <span className="normal-case font-normal">(optional)</span>
-                </label>
-                <textarea
-                  className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none resize-none"
-                  id="bio"
-                  name="bio"
-                  placeholder="Tell recruiters about yourself in a few sentences..."
-                  rows={2}
-                  maxLength={300}
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                />
-                {bio.length > 0 && (
-                  <p className="font-[Inter] text-[10px] text-[#848484] text-right">
-                    {bio.length}/300
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-row gap-5 w-full">
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="work_preference"
-                  >
-                    Work Preference *
-                  </label>
-                  <select
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] focus:ring-0 focus:border-black transition-colors outline-none cursor-pointer"
-                    id="work_preference"
-                    required
-                    value={workPreference}
-                    onChange={(e) => setWorkPreference(e.target.value)}
-                  >
-                    <option disabled value="">Select preference</option>
-                    {WORK_PREFERENCES.map((pref) => (
-                      <option key={pref} value={pref}>{pref}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="country"
-                  >
-                    Country *
-                  </label>
-                  <CountrySelect value={country} onChange={setCountry} />
-                </div>
-              </div>
-
-              <div className="flex flex-row gap-5 w-full">
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="company"
-                  >
-                    Current Company <span className="normal-case font-normal">(optional)</span>
-                  </label>
-                  <input
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none"
-                    id="company"
-                    name="company"
-                    placeholder="e.g. Google, Freelance"
-                    type="text"
-                    value={company}
-                    onChange={(e) => setCompany(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="education"
-                  >
-                    Education <span className="normal-case font-normal">(optional)</span>
-                  </label>
-                  <input
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none"
-                    id="education"
-                    name="education"
-                    placeholder="e.g. B.Tech in CS"
-                    type="text"
-                    value={education}
-                    onChange={(e) => setEducation(e.target.value)}
-                  />
-                </div>
-              </div>
-
+              <FieldRow>
+                <ProfessionField {...form} />
+                <ExperienceField {...form} />
+              </FieldRow>
+              <SkillsField {...form} />
+              <BioField {...form} />
+              <FieldRow>
+                <WorkPreferenceField {...form} />
+                <CountryField {...form} />
+              </FieldRow>
+              <FieldRow>
+                <CompanyField {...form} />
+                <EducationField {...form} />
+              </FieldRow>
               <div className="flex gap-3 mt-3">
-                {!oauthUser && (
-                  <button
-                    className="flex-1 bg-transparent border border-[#cfc4c5] text-[#4c4546] font-[Inter] text-[11px] font-semibold tracking-[0.05em] rounded-full py-3 hover:border-black hover:text-black transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer"
-                    type="button"
-                    onClick={() => setStep(1)}
-                  >
-                    <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>
-                      arrow_back
-                    </span>
-                    Back
-                  </button>
-                )}
-                <button
-                  className="flex-1 bg-black text-white font-[Inter] text-[11px] font-semibold tracking-[0.05em] rounded-full py-3 hover:opacity-80 transition-opacity duration-300 flex items-center justify-center gap-2 cursor-pointer"
-                  type="submit"
-                >
+                <button className={BACK_BUTTON} type="button" onClick={() => setStep(1)}>
+                  <ButtonIcon name="arrow_back" />
+                  Back
+                </button>
+                <button className={`flex-1 ${PRIMARY_BUTTON}`} type="submit">
                   Continue
-                  <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>
-                    arrow_forward
-                  </span>
+                  <ButtonIcon name="arrow_forward" />
                 </button>
               </div>
             </form>
           )}
 
           {/* Step 3: Links & Extras */}
-          {step === 3 && (
+          {showsSteps && step === 3 && (
             <form className="flex flex-col gap-5 w-full" onSubmit={handleStep3Submit}>
-              <div className="flex flex-row gap-5 w-full">
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="linkedin"
-                  >
-                    LinkedIn <span className="normal-case font-normal">(optional)</span>
-                  </label>
-                  <input
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none"
-                    id="linkedin"
-                    name="linkedin"
-                    placeholder="linkedin.com/in/username"
-                    type="text"
-                    value={linkedin}
-                    onChange={(e) => setLinkedin(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="github"
-                  >
-                    GitHub/Portfolio <span className="normal-case font-normal">(optional)</span>
-                  </label>
-                  <input
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] placeholder:text-[#7e7576] focus:ring-0 focus:border-black transition-colors outline-none"
-                    id="github"
-                    name="github"
-                    placeholder="github.com/username"
-                    type="text"
-                    value={github}
-                    onChange={(e) => setGithub(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <label
-                  className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                >
-                  Languages Spoken <span className="normal-case font-normal">(optional)</span>
-                </label>
-                <SkillTagInput skills={languages} onChange={setLanguages} maxSkills={5} />
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <label
-                  className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                >
-                  Employment Type *
-                </label>
-                <div className="flex flex-wrap gap-2 mt-1">
-                  {EMPLOYMENT_TYPES.map((type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => toggleEmploymentType(type)}
-                      className={`px-3 py-1.5 rounded-full font-[Inter] text-[12px] font-medium border transition-colors cursor-pointer ${
-                        employmentType.includes(type)
-                          ? "bg-[#eef2ff] border-[#6366f1] text-[#4338ca]"
-                          : "bg-white border-[#cfc4c5] text-[#4c4546] hover:border-[#6366f1]"
-                      }`}
-                    >
-                      {type}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-row gap-5 w-full">
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="availability"
-                  >
-                    Availability *
-                  </label>
-                  <select
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] focus:ring-0 focus:border-black transition-colors outline-none cursor-pointer"
-                    id="availability"
-                    required
-                    value={availability}
-                    onChange={(e) => setAvailability(e.target.value)}
-                  >
-                    <option disabled value="">Select availability</option>
-                    {AVAILABILITY_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>{opt}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex flex-col gap-2 flex-1">
-                  <label
-                    className="font-[Inter] text-[12px] font-semibold tracking-[0.05em] text-[#4c4546] uppercase"
-                    htmlFor="relocation"
-                  >
-                    Willing to Relocate?
-                  </label>
-                  <select
-                    className="w-full bg-transparent border-0 border-b border-[#cfc4c5] px-0 py-1.5 font-[Inter] text-sm text-[#1b1b1b] focus:ring-0 focus:border-black transition-colors outline-none cursor-pointer"
-                    id="relocation"
-                    value={relocation}
-                    onChange={(e) => setRelocation(e.target.value)}
-                  >
-                    <option value="No">No</option>
-                    <option value="Yes">Yes</option>
-                  </select>
-                </div>
-              </div>
-
+              <FieldRow>
+                <LinkedinField {...form} />
+                <GithubField {...form} />
+              </FieldRow>
+              <LanguagesField {...form} />
+              <EmploymentTypeField {...form} />
+              <FieldRow>
+                <AvailabilityField {...form} />
+                <RelocationField {...form} />
+              </FieldRow>
               <div className="flex gap-3 mt-3">
                 <button
-                  className="flex-1 bg-transparent border border-[#cfc4c5] text-[#4c4546] font-[Inter] text-[11px] font-semibold tracking-[0.05em] rounded-full py-3 hover:border-black hover:text-black transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer"
+                  className={BACK_BUTTON}
                   type="button"
+                  disabled={loading}
                   onClick={() => setStep(2)}
                 >
-                  <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>
-                    arrow_back
-                  </span>
+                  <ButtonIcon name="arrow_back" />
                   Back
                 </button>
                 <button
-                  className="flex-1 bg-black text-white font-[Inter] text-[11px] font-semibold tracking-[0.05em] rounded-full py-3 hover:opacity-80 transition-opacity duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className={`flex-1 ${PRIMARY_BUTTON}`}
                   type="submit"
-                  disabled={loading || employmentType.length === 0 || !availability}
+                  disabled={loading || fields.employment_type.length === 0 || !fields.availability}
                 >
                   {loading ? "Creating Account..." : "Create Account"}
-                  {!loading && (
-                    <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>
-                      check
-                    </span>
-                  )}
+                  {!loading && <ButtonIcon name="check" />}
                 </button>
               </div>
             </form>

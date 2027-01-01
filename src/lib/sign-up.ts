@@ -2,7 +2,7 @@
 export class ExistingAccountError extends Error {
   constructor() {
     super(
-      "This email already has an account. Log in with its password, and then open this page again.",
+      "This email already has an account. Log in with its password, or with Google or GitHub, and then open this page again.",
     );
   }
 }
@@ -28,8 +28,13 @@ export async function accountForSignUp<U>({
   }
   try {
     return await signIn();
-  } catch {
-    throw new ExistingAccountError();
+  } catch (error) {
+    // Firebase uses one of these two codes for a wrong password. It depends on the settings of the project.
+    const code = errorCode(error);
+    if (code === "auth/wrong-password" || code === "auth/invalid-credential") {
+      throw new ExistingAccountError();
+    }
+    throw error;
   }
 }
 
