@@ -1,8 +1,20 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { PageMessage } from "@/components/page-message";
+import { useAuth } from "@/lib/hooks/useAuth";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function AuthGate({ children }: { children: ReactNode }): ReactNode {
-  throw new Error("not implemented");
+  const { user, loading } = useAuth();
+
+  if (loading) return null;
+  if (!user) {
+    return (
+      <PageMessage
+        link={{ href: "/login", label: "Go to Login" }}
+        text="Log in to continue."
+      />
+    );
+  }
+  return children;
 }

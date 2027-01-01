@@ -41,6 +41,35 @@ The backend needs `QDRANT_URL` and `QDRANT_API_KEY` to add each new candidate to
 
 `firebase-admin` stays on version 13. Version 14 loads an ES module with `require()`, which [fails on Vercel](https://github.com/firebase/firebase-admin-node/issues/3181).
 
+## Add a chat by hand
+
+The app shows chats, but it has no function that creates one. A person adds a chat in the [Firebase console](https://console.firebase.google.com). You need two accounts: one for the candidate and one for the recruiter.
+
+1. Open **Authentication** > **Users** and copy the **User UID** of each of the two accounts.
+2. Open **Firestore Database** and add a document to the collection `chats`. If the collection does not exist, select **Start collection** first. The document id can be any text without `/`, for example `test-1`.
+3. Add these fields. All of them have the type **string**.
+
+   | Field | Value |
+   | --- | --- |
+   | `candidate_user_id` | The User UID of the candidate |
+   | `recruiter_user_id` | The User UID of the recruiter |
+   | `company` | The company that the candidate sees, for example `Acme` |
+   | `role` | The job, for example `Designer` |
+   | `initials` | The initials of the company, for example `AC` |
+   | `candidateName` | The name that the recruiter sees, for example `Asha Rao` |
+   | `status` | `Awaiting Review` shows the chat as unread to the recruiter. Each other value shows nothing. |
+
+4. Optional: to start with a message, add the subcollection `messages` to the document. Each message has these fields, also with the type **string**. Without `created_at`, the chat does not show the message.
+
+   | Field | Value |
+   | --- | --- |
+   | `sender` | `candidate` for the candidate, or `ai` for the recruiter |
+   | `text` | The message |
+   | `time` | The time that the chat shows, for example `04:05 PM` |
+   | `created_at` | The time in UTC in this format: `2027-01-01T10:35:00.000Z`. It sets the order of the messages. |
+
+The candidate sees the chat on `/candidate/chat`, and the recruiter sees it on `/recruiter/messages`. Load an open page again to see a new chat. If one of the two account ids is missing or empty, nobody sees the chat. Check the ids with care: the backend cannot find a wrong id, and a wrong id shows the chat to the wrong person.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

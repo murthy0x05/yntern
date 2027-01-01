@@ -1,4 +1,8 @@
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export async function GET(request: Request): Promise<Response> {
-  throw new Error("not implemented");
-}
+import { listApplications } from "@/server/applications";
+import { requireUser } from "@/server/auth";
+import { route } from "@/server/http";
+
+export const GET = route(async (request) => {
+  await requireUser(request);
+  return Response.json({ applications: await listApplications() });
+});

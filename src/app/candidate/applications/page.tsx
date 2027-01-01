@@ -1,8 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { db } from "@/utils/firebase/client";
-import { collection, query, orderBy, getDocs } from "firebase/firestore";
+import { PageMessage } from "@/components/page-message";
+import { useApi } from "@/lib/hooks/use-api";
+
+type Application = {
+  id: string;
+  company?: string;
+  role?: string;
+  stage: string;
+  status?: string;
+  created_at: string;
+};
 
 const STAGES = ["Applied", "Screening", "Interview", "Offer", "Hired"];
 
@@ -40,56 +48,55 @@ function PipelineDots({ currentStage }: { currentStage: number }) {
   );
 }
 
+function withDisplayFields(app: Application) {
+  let currentStage = STAGES.indexOf(app.stage);
+  if (app.status === "Withdrawn") currentStage = -1;
+  if (app.status === "Declined") currentStage = -2;
+
+  let statusColor = "bg-[#eef2ff] text-[#4338ca]"; // Default: Applied
+  if (app.status === "In Review" || app.status === "Screening")
+    statusColor = "bg-[#fffbeb] text-[#d97706]";
+  else if (
+    app.status === "Interview" ||
+    app.status === "Interview Scheduled"
+  )
+    statusColor = "bg-[#eff6ff] text-[#2563eb]";
+  else if (app.status === "Offer Extended" || app.status === "Offer")
+    statusColor = "bg-[#ecfdf5] text-[#059669]";
+  else if (app.status === "Withdrawn")
+    statusColor = "bg-[#f3f3f3] text-[#848484]";
+  else if (app.status === "Declined")
+    statusColor = "bg-[#fff1f2] text-[#e11d48]";
+
+  return {
+    ...app,
+    initials: app.company?.substring(0, 2).toUpperCase() || "??",
+    applied: new Date(app.created_at).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
+    currentStage,
+    statusColor,
+  };
+}
+
 export default function ApplicationsPage() {
-  const [applications, setApplications] = useState<any[]>([]);
+  const { data, error, retry } = useApi<{ applications: Application[] }>(
+    "/api/applications",
+  );
 
-  useEffect(() => {
-    const fetchApplications = async () => {
-      try {
-        const q = query(collection(db, "applications"), orderBy("created_at", "desc"));
-        const querySnapshot = await getDocs(q);
+  if (error) return <PageMessage onRetry={retry} text={error} />;
 
-        const formatted = querySnapshot.docs.map((doc) => {
-          const app = doc.data();
-          let currentStage = STAGES.indexOf(app.stage);
-          if (app.status === "Withdrawn") currentStage = -1;
-          if (app.status === "Declined") currentStage = -2;
+  if (!data) {
+    return (
+      <div className="flex-1 flex h-[calc(100vh-56px)] overflow-hidden items-center justify-center">
+        <p className="font-[Inter] text-sm text-[#848484]">Loading applications...</p>
+      </div>
+    );
+  }
 
-          let statusColor = "bg-[#eef2ff] text-[#4338ca]"; // Default: Applied
-          if (app.status === "In Review" || app.status === "Screening")
-            statusColor = "bg-[#fffbeb] text-[#d97706]";
-          else if (
-            app.status === "Interview" ||
-            app.status === "Interview Scheduled"
-          )
-            statusColor = "bg-[#eff6ff] text-[#2563eb]";
-          else if (app.status === "Offer Extended" || app.status === "Offer")
-            statusColor = "bg-[#ecfdf5] text-[#059669]";
-          else if (app.status === "Withdrawn")
-            statusColor = "bg-[#f3f3f3] text-[#848484]";
-          else if (app.status === "Declined")
-            statusColor = "bg-[#fff1f2] text-[#e11d48]";
-
-          return {
-            ...app,
-            id: doc.id,
-            initials: app.company?.substring(0, 2).toUpperCase() || "??",
-            applied: new Date(app.created_at).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            }),
-            currentStage,
-            statusColor,
-          };
-        });
-        setApplications(formatted);
-      } catch (err) {
-        console.error("Failed to fetch applications:", err);
-      }
-    };
-    fetchApplications();
-  }, []);
+  const applications = data.applications.map(withDisplayFields);
 
   const SUMMARY = [
     {

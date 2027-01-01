@@ -1,90 +1,22 @@
 "use client";
 
+import { PageMessage } from "@/components/page-message";
+import { candidateInitials, type CandidateFields } from "@/lib/candidate-fields";
+import { useApi } from "@/lib/hooks/use-api";
 import { useAuth } from "@/lib/hooks/useAuth";
-import { db } from "@/utils/firebase/client";
-import { collection, query, where, getDocs } from "firebase/firestore";
-import { useState, useEffect } from "react";
-import Link from "next/link";
 
-type CandidateProfile = {
-  docId: string;
-  name: string;
-  username: string;
-  title: string;
-  skills: string[];
-  bio: string;
-  experience_level: string;
-  work_preference: string;
-  country: string;
-  company: string;
-  education: string;
-  initials: string;
-  linkedin?: string;
-  github?: string;
-  languages?: string[];
-  employment_type?: string[];
-  availability?: string;
-  relocation?: string;
-};
+// An old profile can have fewer fields.
+type CandidateProfile = Partial<CandidateFields> & { initials?: string };
 
 export default function CandidateProfilePage() {
-  const { user, loading: authLoading } = useAuth();
-  const [profile, setProfile] = useState<CandidateProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const { data, error, retry } = useApi<{ profile: CandidateProfile | null }>(
+    "/api/candidates/me",
+  );
 
-  useEffect(() => {
-    async function fetchProfile() {
-      if (!user) return;
+  if (error) return <PageMessage onRetry={retry} text={error} />;
 
-      try {
-        const q = query(
-          collection(db, "candidates"),
-          where("auth_user_id", "==", user.uid)
-        );
-        const snapshot = await getDocs(q);
-        if (!snapshot.empty) {
-          const docData = snapshot.docs[0];
-          const d = docData.data();
-          setProfile({
-            docId: docData.id,
-            name: d.name || user.displayName || "Candidate",
-            username: d.username || "",
-            title: d.title || "",
-            skills: d.skills || [],
-            bio: d.bio || "",
-            experience_level: d.experience_level || "",
-            work_preference: d.work_preference || "",
-            country: d.country || "",
-            company: d.company || "",
-            education: d.education || "",
-            linkedin: d.linkedin || "",
-            github: d.github || "",
-            languages: d.languages || [],
-            employment_type: d.employment_type || [],
-            availability: d.availability || "",
-            relocation: d.relocation || "No",
-            initials:
-              d.initials ||
-              (d.name || "C")
-                .split(" ")
-                .map((n: string) => n[0])
-                .join("")
-                .substring(0, 2)
-                .toUpperCase(),
-          });
-        }
-      } catch (err) {
-        console.error("Failed to fetch profile:", err);
-      }
-      setLoading(false);
-    }
-
-    if (!authLoading) {
-      fetchProfile();
-    }
-  }, [user, authLoading]);
-
-  if (authLoading || loading) {
+  if (!data) {
     return (
       <div className="max-w-[1440px] mx-auto w-full px-6 lg:px-12 flex-1 flex flex-col gap-10 pt-6 pb-12 animate-pulse">
         <div className="h-32 bg-[#e5e5e5] rounded-2xl w-full max-w-2xl mb-8" />
@@ -93,28 +25,19 @@ export default function CandidateProfilePage() {
     );
   }
 
-  if (!user) {
+  const { profile } = data;
+  if (!profile) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center h-[calc(100vh-56px)] bg-[#fafafa]">
-        <h2 className="text-xl font-semibold mb-4">Please log in to view your profile</h2>
-        <Link href="/login" className="px-6 py-2 bg-black text-white rounded-full">
-          Go to Login
-        </Link>
-      </div>
+      <PageMessage
+        link={{ href: "/register/candidate", label: "Create your profile" }}
+        text="You have no candidate profile yet."
+      />
     );
   }
 
-  const displayName = profile?.name || user.displayName || "Candidate";
-  const initials =
-    profile?.initials ||
-    displayName
-      .split(" ")
-      .map((n: string) => n[0])
-      .join("")
-      .substring(0, 2)
-      .toUpperCase() || "CN";
-
-  const email = user.email || "No email provided";
+  const displayName = profile.name || user?.displayName || "Candidate";
+  const initials = profile.initials || candidateInitials(displayName);
+  const email = user?.email || "No email provided";
 
   return (
     <div className="max-w-[1440px] mx-auto w-full px-6 lg:px-12 flex-1 flex flex-col gap-10 pt-6 pb-12">
@@ -137,20 +60,20 @@ export default function CandidateProfilePage() {
             </h1>
             <span className="px-3 py-1 bg-[#ecfdf5] text-[#059669] rounded-full font-[Inter] text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#10b981] animate-pulse" />
-              {profile?.availability === "Immediately" ? "Immediately Available" : "Open to Work"}
+              {profile.availability === "Immediately" ? "Immediately Available" : "Open to Work"}
             </span>
           </div>
           <p className="font-[Inter] text-[14px] text-[#4c4546] mt-1">
-            {profile?.title || "Candidate"} · Yntern
+            {profile.title || "Candidate"} · Yntern
           </p>
           <div className="flex flex-wrap items-center gap-4 mt-3">
             <span className="flex items-center gap-1.5 font-[Inter] text-[12px] text-[#848484]">
               <span className="material-symbols-outlined text-[16px]">
                 location_on
               </span>
-              {profile?.country || "Remote"} {profile?.relocation === "Yes" && "(Willing to relocate)"}
+              {profile.country || "Remote"} {profile.relocation === "Yes" && "(Willing to relocate)"}
             </span>
-            {profile?.work_preference && (
+            {profile.work_preference && (
               <span className="flex items-center gap-1.5 font-[Inter] text-[12px] text-[#848484]">
                 <span className="material-symbols-outlined text-[16px]">
                   work
@@ -158,7 +81,7 @@ export default function CandidateProfilePage() {
                 {profile.work_preference}
               </span>
             )}
-            {profile?.experience_level && (
+            {profile.experience_level && (
               <span className="flex items-center gap-1.5 font-[Inter] text-[12px] text-[#848484]">
                 <span className="material-symbols-outlined text-[16px]">
                   schedule
@@ -169,7 +92,7 @@ export default function CandidateProfilePage() {
           </div>
         </div>
         <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-          {profile?.linkedin && (
+          {profile.linkedin && (
             <a
               href={`https://${profile.linkedin.replace(/^https?:\/\//, '')}`}
               target="_blank"
@@ -182,7 +105,7 @@ export default function CandidateProfilePage() {
               </svg>
             </a>
           )}
-          {profile?.github && (
+          {profile.github && (
             <a
               href={`https://${profile.github.replace(/^https?:\/\//, '')}`}
               target="_blank"
@@ -213,7 +136,7 @@ export default function CandidateProfilePage() {
             About
           </h3>
           <p className="font-[Inter] text-[14px] text-[#1b1b1b] leading-relaxed flex-1">
-            {profile?.bio || "No bio added yet. Edit your profile to tell recruiters about yourself."}
+            {profile.bio || "No bio added yet. Edit your profile to tell recruiters about yourself."}
           </p>
         </section>
 
@@ -228,7 +151,7 @@ export default function CandidateProfilePage() {
                 Availability
               </p>
               <p className="font-[Inter] text-[13px] font-medium text-black">
-                {profile?.availability || "Not specified"}
+                {profile.availability || "Not specified"}
               </p>
             </div>
             <div>
@@ -236,14 +159,14 @@ export default function CandidateProfilePage() {
                 Relocation
               </p>
               <p className="font-[Inter] text-[13px] font-medium text-black">
-                {profile?.relocation === "Yes" ? "Willing to relocate" : "Not willing to relocate"}
+                {profile.relocation === "Yes" ? "Willing to relocate" : "Not willing to relocate"}
               </p>
             </div>
             <div className="col-span-2">
               <p className="font-[Inter] text-[11px] text-[#848484] uppercase tracking-wide mb-2">
                 Preferred Roles
               </p>
-              {profile?.employment_type && profile.employment_type.length > 0 ? (
+              {profile.employment_type && profile.employment_type.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                   {profile.employment_type.map((type) => (
                     <span
@@ -269,7 +192,7 @@ export default function CandidateProfilePage() {
           <h3 className="font-[Inter] text-[12px] font-semibold tracking-[0.08em] text-[#4c4546] uppercase">
             Skills
           </h3>
-          {profile?.skills && profile.skills.length > 0 ? (
+          {profile.skills && profile.skills.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {profile.skills.map((skill) => (
                 <span
@@ -297,7 +220,7 @@ export default function CandidateProfilePage() {
           <h3 className="font-[Inter] text-[12px] font-semibold tracking-[0.08em] text-[#4c4546] uppercase">
             Languages
           </h3>
-          {profile?.languages && profile.languages.length > 0 ? (
+          {profile.languages && profile.languages.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {profile.languages.map((lang) => (
                 <span
@@ -328,7 +251,7 @@ export default function CandidateProfilePage() {
           <h3 className="font-[Inter] text-[12px] font-semibold tracking-[0.08em] text-[#4c4546] uppercase mb-3">
             Experience
           </h3>
-          {profile?.company ? (
+          {profile.company ? (
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#f5f3ff] flex items-center justify-center">
                 <span className="material-symbols-outlined text-[20px] text-[#6366f1]">
@@ -361,7 +284,7 @@ export default function CandidateProfilePage() {
           <h3 className="font-[Inter] text-[12px] font-semibold tracking-[0.08em] text-[#4c4546] uppercase mb-3">
             Education
           </h3>
-          {profile?.education ? (
+          {profile.education ? (
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#eef2ff] flex items-center justify-center">
                 <span className="material-symbols-outlined text-[20px] text-[#6366f1]">

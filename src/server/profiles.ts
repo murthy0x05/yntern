@@ -9,16 +9,31 @@ type ProfileCollection = "candidates" | "recruiters";
 // The gRPC status of Firestore for create() on a document that exists.
 const ALREADY_EXISTS = 6;
 
-async function hasProfile(
-  collection: ProfileCollection,
-  uid: string,
-): Promise<boolean> {
-  const found = await adminDb()
+function findProfile(collection: ProfileCollection, uid: string) {
+  return adminDb()
     .collection(collection)
     .where("auth_user_id", "==", uid)
     .limit(1)
     .get();
-  return !found.empty;
+}
+
+async function hasProfile(
+  collection: ProfileCollection,
+  uid: string,
+): Promise<boolean> {
+  return !(await findProfile(collection, uid)).empty;
+}
+
+export async function getCandidate(
+  uid: string,
+): Promise<Record<string, unknown> | null> {
+  const found = await findProfile("candidates", uid);
+  if (found.empty) return null;
+
+  const profile = found.docs[0].data();
+  delete profile.auth_user_id;
+  delete profile.created_at;
+  return profile;
 }
 
 export async function getRoles(uid: string): Promise<Role[]> {

@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { AuthGate } from "@/components/auth-gate";
+import { candidateInitials } from "@/lib/candidate-fields";
+import { useAuth } from "@/lib/hooks/useAuth";
 
 const NAV_ITEMS = [
   { label: "Home", icon: "home", href: "/candidate", color: "#6366f1" },
@@ -53,6 +56,9 @@ export default function CandidateLayout({
   const [searchFocused, setSearchFocused] = useState(false);
   const [searchValue, setSearchValue] = useState("");
   const pathname = usePathname();
+  const { user } = useAuth();
+
+  const displayName = user?.displayName?.trim() || "Candidate";
 
   const isActive = (href: string) => {
     if (href === "/candidate") return pathname === "/candidate";
@@ -171,11 +177,11 @@ export default function CandidateLayout({
             href="/candidate/profile"
           >
             <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#6366f1] to-[#8b5cf6] flex items-center justify-center text-white text-[11px] font-semibold shrink-0">
-              PK
+              {candidateInitials(displayName)}
             </div>
             {!collapsed && (
-              <span className="font-[Inter] text-sm font-medium text-black">
-                Pavan Kumar
+              <span className="font-[Inter] text-sm font-medium text-black truncate w-full">
+                {displayName}
               </span>
             )}
           </Link>
@@ -184,7 +190,7 @@ export default function CandidateLayout({
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col w-full relative overflow-x-hidden">
-        {children}
+        <AuthGate>{children}</AuthGate>
       </main>
     </div>
   );
