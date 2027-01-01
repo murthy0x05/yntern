@@ -1,0 +1,1194 @@
+{
+  "title": "The sign-in check, the roles, login and recruiter registration",
+  "source": "file",
+  "sourceRef": "docs/specs/backend/spec.md",
+  "approach": "We add a small backend to the same Next.js app. The browser still signs in with Firebase. It then sends the ID token to the backend in the header `Authorization: Bearer <token>`. `src/server/firebase/admin.ts` starts `firebase-admin` at the first request that needs it, and not at import. Thus the build and the tests need no key. `src/server/auth.ts` checks the token. `src/server/profiles.ts` reads the roles and stores the recruiter profile. `src/server/http.ts` turns errors into JSON answers. Two short route files, `GET /api/me` and `POST /api/recruiters`, call this code. In the browser, `src/lib/api.ts` sends the requests, `src/lib/home-path.ts` selects the home page, and `src/lib/sign-up.ts` selects the account for a registration. These three files do not import the Firebase client, so the tests can run them without Firebase values. The login page and the recruiter page use these files and stop using Firestore. To prevent a second profile, the backend first searches `recruiters` for the `auth_user_id`. If it finds none, it calls `create()` on the document `recruiters/{uid}`. Firestore lets only one `create()` succeed for the same document. Candidate registration does not change, and `src/utils/firebase/client.ts` still exports `db`.",
+  "flows": [
+    {
+      "title": "The sign-in check of a request",
+      "steps": [
+        {
+          "id": "request",
+          "text": "The browser calls the backend",
+          "new": true,
+          "next": [
+            "hasToken"
+          ]
+        },
+        {
+          "id": "hasToken",
+          "text": "Does the request have an ID token?",
+          "new": true,
+          "next": [
+            {
+              "to": "refuse",
+              "when": "no"
+            },
+            {
+              "to": "hasKey",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "hasKey",
+          "text": "Can the backend read the service account key?",
+          "new": true,
+          "next": [
+            {
+              "to": "serverError",
+              "when": "no"
+            },
+            {
+              "to": "valid",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "valid",
+          "text": "Does firebase-admin accept the token?",
+          "new": true,
+          "next": [
+            {
+              "to": "refuse",
+              "when": "no"
+            },
+            {
+              "to": "known",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "known",
+          "text": "The backend knows the account id and continues",
+          "new": true
+        },
+        {
+          "id": "refuse",
+          "text": "Answer 401",
+          "new": true
+        },
+        {
+          "id": "serverError",
+          "text": "Answer 500 without details of the key",
+          "new": true
+        }
+      ]
+    },
+    {
+      "title": "Login",
+      "steps": [
+        {
+          "id": "signIn",
+          "text": "The person signs in with a password, Google or GitHub",
+          "next": [
+            "me"
+          ]
+        },
+        {
+          "id": "me",
+          "text": "The page calls GET /api/me",
+          "new": true,
+          "next": [
+            "answer"
+          ]
+        },
+        {
+          "id": "answer",
+          "text": "Does the backend give the roles?",
+          "new": true,
+          "next": [
+            {
+              "to": "error",
+              "when": "no"
+            },
+            {
+              "to": "isRecruiter",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "isRecruiter",
+          "text": "Does the account have the recruiter role?",
+          "new": true,
+          "next": [
+            {
+              "to": "recruiter",
+              "when": "yes"
+            },
+            {
+              "to": "candidate",
+              "when": "no"
+            }
+          ]
+        },
+        {
+          "id": "recruiter",
+          "text": "Open /recruiter"
+        },
+        {
+          "id": "candidate",
+          "text": "Open /candidate"
+        },
+        {
+          "id": "error",
+          "text": "Show an error and stay on /login",
+          "new": true
+        }
+      ]
+    },
+    {
+      "title": "A person opens /register/recruiter",
+      "steps": [
+        {
+          "id": "open",
+          "text": "The page waits until Firebase knows if the person is signed in",
+          "new": true,
+          "next": [
+            "signedIn"
+          ]
+        },
+        {
+          "id": "signedIn",
+          "text": "Is the person signed in?",
+          "new": true,
+          "next": [
+            {
+              "to": "fullForm",
+              "when": "no"
+            },
+            {
+              "to": "role",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "fullForm",
+          "text": "Show the full form and the Google and GitHub buttons",
+          "next": [
+            "method"
+          ]
+        },
+        {
+          "id": "method",
+          "text": "Which way does the person use?",
+          "next": [
+            {
+              "to": "account",
+              "when": "the form"
+            },
+            {
+              "to": "popup",
+              "when": "Google or GitHub"
+            }
+          ]
+        },
+        {
+          "id": "account",
+          "text": "Create the account, or use the account that exists",
+          "new": true,
+          "next": [
+            "send"
+          ]
+        },
+        {
+          "id": "popup",
+          "text": "Sign in with Google or GitHub",
+          "next": [
+            "roleAfter"
+          ]
+        },
+        {
+          "id": "role",
+          "text": "Does the account have a recruiter profile?",
+          "new": true,
+          "next": [
+            {
+              "to": "already",
+              "when": "yes"
+            },
+            {
+              "to": "shortForm",
+              "when": "no, or the check fails"
+            }
+          ]
+        },
+        {
+          "id": "already",
+          "text": "Show the email of the account and two buttons",
+          "new": true,
+          "next": [
+            {
+              "to": "home",
+              "when": "Go to my page"
+            },
+            {
+              "to": "signOut",
+              "when": "Use another account"
+            }
+          ]
+        },
+        {
+          "id": "signOut",
+          "text": "Sign the person out",
+          "new": true,
+          "next": [
+            "fullForm"
+          ]
+        },
+        {
+          "id": "roleAfter",
+          "text": "Does this account have a recruiter profile?",
+          "new": true,
+          "next": [
+            {
+              "to": "home",
+              "when": "yes"
+            },
+            {
+              "to": "shortForm",
+              "when": "no, or the check fails"
+            }
+          ]
+        },
+        {
+          "id": "shortForm",
+          "text": "Ask for the company, and for the name if there is no display name",
+          "new": true,
+          "next": [
+            "send"
+          ]
+        },
+        {
+          "id": "send",
+          "text": "Send the name and the company to POST /api/recruiters",
+          "new": true,
+          "next": [
+            "home"
+          ]
+        },
+        {
+          "id": "home",
+          "text": "Open /recruiter"
+        }
+      ]
+    },
+    {
+      "title": "The backend stores a recruiter profile",
+      "steps": [
+        {
+          "id": "check",
+          "text": "The backend does the sign-in check",
+          "new": true,
+          "next": [
+            "fields"
+          ]
+        },
+        {
+          "id": "fields",
+          "text": "Are the name and the company filled in?",
+          "new": true,
+          "next": [
+            {
+              "to": "bad",
+              "when": "no"
+            },
+            {
+              "to": "exists",
+              "when": "yes"
+            }
+          ]
+        },
+        {
+          "id": "exists",
+          "text": "Does the account have a recruiter profile?",
+          "new": true,
+          "next": [
+            {
+              "to": "keep",
+              "when": "yes"
+            },
+            {
+              "to": "create",
+              "when": "no"
+            }
+          ]
+        },
+        {
+          "id": "create",
+          "text": "Create the document recruiters/{uid}",
+          "new": true,
+          "next": [
+            "race"
+          ]
+        },
+        {
+          "id": "race",
+          "text": "Did another request create it first?",
+          "new": true,
+          "next": [
+            {
+              "to": "keep",
+              "when": "yes"
+            },
+            {
+              "to": "stored",
+              "when": "no"
+            }
+          ]
+        },
+        {
+          "id": "stored",
+          "text": "Answer 201",
+          "new": true
+        },
+        {
+          "id": "keep",
+          "text": "Change nothing and answer 200",
+          "new": true
+        },
+        {
+          "id": "bad",
+          "text": "Store nothing and answer 400",
+          "new": true
+        }
+      ]
+    },
+    {
+      "title": "A new try after a failure",
+      "steps": [
+        {
+          "id": "created",
+          "text": "Firebase creates the account",
+          "next": [
+            "fail"
+          ]
+        },
+        {
+          "id": "fail",
+          "text": "The backend cannot store the profile",
+          "next": [
+            "message"
+          ]
+        },
+        {
+          "id": "message",
+          "text": "The page shows an error and keeps the name and the company",
+          "new": true,
+          "next": [
+            "again"
+          ]
+        },
+        {
+          "id": "again",
+          "text": "The person sends the form again",
+          "next": [
+            "use"
+          ]
+        },
+        {
+          "id": "use",
+          "text": "The page uses the signed-in account and creates no second one",
+          "new": true,
+          "next": [
+            "store"
+          ]
+        },
+        {
+          "id": "store",
+          "text": "The backend stores the profile and the page opens /recruiter",
+          "new": true
+        }
+      ]
+    }
+  ],
+  "filesToTouch": [
+    "package.json",
+    "package-lock.json",
+    ".env.example",
+    "README.md",
+    "src/server/firebase/admin.ts",
+    "src/server/http.ts",
+    "src/server/auth.ts",
+    "src/server/auth.test.ts",
+    "src/server/profiles.ts",
+    "src/app/api/me/route.ts",
+    "src/app/api/me/route.test.ts",
+    "src/app/api/recruiters/route.ts",
+    "src/app/api/recruiters/route.test.ts",
+    "src/lib/api.ts",
+    "src/lib/api.test.ts",
+    "src/lib/home-path.ts",
+    "src/lib/home-path.test.ts",
+    "src/lib/sign-up.ts",
+    "src/lib/sign-up.test.ts",
+    "src/app/login/page.tsx",
+    "src/app/register/recruiter/page.tsx"
+  ],
+  "interfaces": [
+    "src/server/firebase/admin.ts: adminAuth() -> Auth and adminDb() -> Firestore. Each call starts firebase-admin if necessary. It imports initializeApp, getApps and cert from firebase-admin/app, getAuth from firebase-admin/auth, and getFirestore from firebase-admin/firestore. Route tests replace this module with vi.mock.",
+    "src/server/http.ts: class HttpError(status: number, message: string)",
+    "src/server/http.ts: route(handler: (request: Request) => Promise<Response>) -> (request: Request) => Promise<Response>. An HttpError gives its status and { error }. Any other error gives 500 and a general { error }.",
+    "src/server/auth.ts: requireUser(request: Request) -> Promise<{ uid: string }>. It throws HttpError 401. It calls adminAuth().verifyIdToken(token).",
+    "src/server/profiles.ts: type Role = \"candidate\" | \"recruiter\"",
+    "src/server/profiles.ts: getRoles(uid: string) -> Promise<Role[]>, in the order candidate, recruiter",
+    "src/server/profiles.ts: createRecruiter(uid: string, { name, company }) -> Promise<{ created: boolean }>",
+    "Firestore calls that profiles.ts may use, so that the tests can have a fake: collection(name).where(\"auth_user_id\", \"==\", uid).limit(1).get() -> { empty }, and collection(\"recruiters\").doc(uid).create(data). If the document exists, create() rejects with { code: 6 }.",
+    "GET /api/me -> 200 { uid: string, roles: Role[] }, 401 or 500 { error: string }",
+    "POST /api/recruiters with { name: string, company: string } -> 201 { created: true }, 200 { created: false }, 400, 401 or 500 { error: string }",
+    "src/lib/api.ts: callApi<T>(user: { getIdToken(): Promise<string> }, path: string, options?: { method?: string, body?: unknown }) -> Promise<T>. It throws ApiError.",
+    "src/lib/api.ts: class ApiError(status: number, message: string). The status is 0 if the server gives no answer.",
+    "src/lib/home-path.ts: homePath(roles: string[]) -> \"/recruiter\" | \"/candidate\"",
+    "src/lib/sign-up.ts: accountForSignUp<U>({ currentUser: U | null, create: () => Promise<U>, signIn: () => Promise<U> }) -> Promise<U>",
+    "src/lib/sign-up.ts: missingRecruiterFields(user: { displayName: string | null }) -> (\"name\" | \"company\")[]"
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "YB1_AC1",
+      "rule": "The backend is part of the same Next.js app. The two new route files are in `src/app/api`. All other new server code is in `src/server`.",
+      "example": "`src/app/api/me/route.ts` calls `requireUser` and `getRoles` from `src/server`. `npm run build` lists `/api/me` and `/api/recruiters`.",
+      "notAllowed": "A second app, a second deployment, or a route file that contains the Firestore calls itself.",
+      "requirements": [
+        "BE_R1",
+        "BE_R3",
+        "BE_R36"
+      ]
+    },
+    {
+      "id": "YB1_AC2",
+      "rule": "This PR contains only slice 1. All pages that the slice does not name continue to work as before. `src/utils/firebase/client.ts` still exports `db`, and `firestore.rules` does not change.",
+      "example": "A new candidate registers with the form. The browser stores the profile in `candidates`, and the page opens /candidate.",
+      "notAllowed": "A change to `firestore.rules`, to the candidate registration page, or to a file of a later slice only.",
+      "requirements": [
+        "BE_R6",
+        "BE_R7",
+        "BE_R35"
+      ]
+    },
+    {
+      "id": "YB1_AC3",
+      "rule": "`GET /api/me` and `POST /api/recruiters` check the ID token with `firebase-admin`. If the token is missing or not valid, the answer is 401. The account id comes only from the token.",
+      "example": "`GET /api/me` without the header `Authorization` gives 401 and `{ error }`. With the valid token of account `u1`, it gives 200 and `uid` `u1`.",
+      "notAllowed": "The backend reads or writes Firestore before the check. The backend uses an account id from the body or the address.",
+      "requirements": [
+        "BE_R8",
+        "BE_R23"
+      ]
+    },
+    {
+      "id": "YB1_AC4",
+      "rule": "The backend reads the service account key from the environment variable `FIREBASE_SERVICE_ACCOUNT_KEY`, and only when a request needs it. If the key is missing or damaged, the answer is 500.",
+      "example": "The variable is not set. `npm run build` and `npm test` pass. `GET /api/me` with a token gives 500 and a general message.",
+      "notAllowed": "A build or a test that needs the key. An answer or a log that contains a part of the key.",
+      "requirements": [
+        "BE_R24"
+      ]
+    },
+    {
+      "id": "YB1_AC5",
+      "rule": "No real key is in the repo. `.env.example` has only names with empty or fake values. The tests use fake values and never call the real Firebase.",
+      "example": "`.env.example` contains the line `FIREBASE_SERVICE_ACCOUNT_KEY=` without a value.",
+      "notAllowed": "A real key, or a part of one, in the code, the tests, the README or `.env.example`.",
+      "requirements": [
+        "BE_R60"
+      ]
+    },
+    {
+      "id": "YB1_AC6",
+      "rule": "`GET /api/me` gives the roles of the account. An account has a role if a document in `candidates` or `recruiters` has its id in `auth_user_id`.",
+      "example": "Account `u1` has one document in `candidates` and one in `recruiters`. The answer has `roles` `[\"candidate\", \"recruiter\"]`.",
+      "notAllowed": "A role from the browser. An error because an account has no profile.",
+      "requirements": [
+        "BE_R9"
+      ]
+    },
+    {
+      "id": "YB1_AC7",
+      "rule": "After each type of login, the page calls `GET /api/me`. If the account has the recruiter role, the page opens /recruiter. If not, it opens /candidate. Firebase sign-in stays in the browser.",
+      "example": "A recruiter logs in with GitHub. The page opens /recruiter.",
+      "notAllowed": "A login page that calls Firestore. A different role check for Google or GitHub. A password that goes to our backend.",
+      "requirements": [
+        "BE_R10",
+        "BE_R22",
+        "BE_R31"
+      ]
+    },
+    {
+      "id": "YB1_AC8",
+      "rule": "If `GET /api/me` fails after the sign-in, the login page shows an error and stays open. The person can try again.",
+      "example": "The server does not answer. The page shows `Cannot reach the server. Try again.` and the button works again.",
+      "notAllowed": "The page opens /candidate for a recruiter because the role check failed. The button stays disabled.",
+      "requirements": [
+        "BE_R10",
+        "BE_R31"
+      ]
+    },
+    {
+      "id": "YB1_AC9",
+      "rule": "Recruiter registration stores the profile through `POST /api/recruiters`. The document is in `recruiters` and has only the fields `auth_user_id`, `name` and `company`.",
+      "example": "Account `u1` sends the name `Asha` and the company `Acme`. The document has `auth_user_id` `u1`, `name` `Asha` and `company` `Acme`. The answer is 201.",
+      "notAllowed": "A new field name, such as `username` or `created_at`. A different collection. A recruiter page that calls Firestore.",
+      "requirements": [
+        "BE_R12",
+        "BE_R20",
+        "BE_R21"
+      ]
+    },
+    {
+      "id": "YB1_AC10",
+      "rule": "The backend refuses a registration without a name or without a company. A value with only spaces is empty. The backend does not check `username`.",
+      "example": "The body `{ \"name\": \"Asha\" }` with a valid token gives 400, and the backend stores nothing.",
+      "notAllowed": "A 400 because `username` is missing. A stored profile with an empty name or company.",
+      "requirements": [
+        "BE_R42"
+      ]
+    },
+    {
+      "id": "YB1_AC11",
+      "rule": "After sign-in with Google or GitHub, the page asks for the company before the backend stores the profile. If the account has no display name, the page also asks for the name.",
+      "example": "A Google account has the display name `Asha Rao`. The page asks only for the company, and sends `Asha Rao` as the name.",
+      "notAllowed": "The page opens /recruiter for an account without a recruiter profile before the backend stores one.",
+      "requirements": [
+        "BE_R26"
+      ]
+    },
+    {
+      "id": "YB1_AC12",
+      "rule": "One account gets at most one recruiter profile, also if two requests come at the same time.",
+      "example": "Account `u1` sends two registrations at the same time. One answer is 201 and the other is 200. `recruiters` has one document for `u1`.",
+      "notAllowed": "Two documents in `recruiters` for one account after requests to the backend. A 500 for the second request.",
+      "requirements": [
+        "BE_R61"
+      ]
+    },
+    {
+      "id": "YB1_AC13",
+      "rule": "If a signed-in account without a recruiter profile opens /register/recruiter, the page shows which account it uses. It asks only for the missing details. The button `Use another account` signs the person out.",
+      "example": "`asha@example.com` is signed in and has only a candidate profile. She enters `Acme`, and the same account gets a recruiter profile.",
+      "notAllowed": "The page asks for an email address and a password, or creates a second Firebase account.",
+      "requirements": [
+        "BE_R45"
+      ]
+    },
+    {
+      "id": "YB1_AC14",
+      "rule": "If an account with a recruiter profile registers again, the first profile stays unchanged and the page opens /recruiter. If that account is already signed in when it opens /register/recruiter, the page shows a message with the email and two buttons. `Go to my page` opens /recruiter. `Use another account` signs the person out and shows the full form.",
+      "example": "The profile has the company `Acme`. The same account sends the company `Other`. The answer is 200, and the profile still has `Acme`.",
+      "notAllowed": "A changed name or company. An error message for a second registration. The message with two buttons directly after a registration.",
+      "requirements": [
+        "BE_R38"
+      ]
+    },
+    {
+      "id": "YB1_AC15",
+      "rule": "If Firebase creates the account but the backend cannot store the profile, the page shows an error. It keeps the name and the company. The next try uses the same account.",
+      "example": "The server is stopped at the first try. The person starts it and sends the form again. The profile is stored, and Firebase has one account.",
+      "notAllowed": "The second try creates an account again, or shows that the email is already in use.",
+      "requirements": [
+        "BE_R40"
+      ]
+    },
+    {
+      "id": "YB1_AC16",
+      "rule": "An answer with an error is JSON with the field `error`. An unexpected error gives 500 and a general text. The page shows a clear message if the server does not answer.",
+      "example": "Firestore fails with an internal text. The answer is 500 and `{ \"error\": \"Something went wrong. Try again.\" }`.",
+      "notAllowed": "An answer that contains the internal text of the error, the ID token or the key.",
+      "requirements": [
+        "BE_R1",
+        "BE_R8"
+      ]
+    },
+    {
+      "id": "YB1_AC17",
+      "rule": "If the email already has an account, the page signs in with the email and password of the form. If that works, it uses that account. If not, it shows a message with a link to /login.",
+      "example": "`asha@example.com` has an account from an earlier try. She loads the page again and enters the same password. That account gets the profile.",
+      "notAllowed": "Access to the account with a wrong password. A second account for the same email.",
+      "requirements": [
+        "BE_R38",
+        "BE_R40"
+      ]
+    }
+  ],
+  "testCases": [
+    {
+      "id": "YB1_T1",
+      "criterion": "YB1_AC1",
+      "given": "Manual check: the code of this PR.",
+      "when": "A person runs `npm run build` and reads the route files.",
+      "then": "The build lists `/api/me` and `/api/recruiters`. The Firestore calls are only in `src/server`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T2",
+      "criterion": "YB1_AC2",
+      "given": "Manual check: a private browser window.",
+      "when": "A new candidate registers with the form.",
+      "then": "The profile is in `candidates` with the same fields as before. The page opens /candidate.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T3",
+      "criterion": "YB1_AC2",
+      "given": "Manual check: the list of changed files of this PR.",
+      "when": "The reviewer compares it with the slice.",
+      "then": "Each code file is in the slice. `firestore.rules` is not in the list.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T4",
+      "criterion": "YB1_AC3",
+      "given": "A request without the header `Authorization`.",
+      "when": "It calls `GET /api/me`.",
+      "then": "The answer is 401 with `error`. The backend does not read Firestore.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T5",
+      "criterion": "YB1_AC3",
+      "given": "The header `Authorization` has the value `Basic abc`, or `Bearer ` without a token.",
+      "when": "The request calls `GET /api/me`.",
+      "then": "The answer is 401.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T6",
+      "criterion": "YB1_AC3",
+      "given": "`firebase-admin` refuses the token because it is expired.",
+      "when": "The request calls `GET /api/me`.",
+      "then": "The answer is 401. It does not contain the token.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T7",
+      "criterion": "YB1_AC3",
+      "given": "No token, and a body with the name `Asha` and the company `Acme`.",
+      "when": "The request calls `POST /api/recruiters`.",
+      "then": "The answer is 401, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T8",
+      "criterion": "YB1_AC3",
+      "given": "A valid token of `u1`, and a body that also has `auth_user_id` `u2`.",
+      "when": "The request calls `POST /api/recruiters`.",
+      "then": "The stored profile has `auth_user_id` `u1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T9",
+      "criterion": "YB1_AC4",
+      "given": "`FIREBASE_SERVICE_ACCOUNT_KEY` is not set.",
+      "when": "A test imports `src/server/auth.ts`, and then a request with a token needs the sign-in check.",
+      "then": "The import works. The request gives 500 and a general text, not 401.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T10",
+      "criterion": "YB1_AC4",
+      "given": "`FIREBASE_SERVICE_ACCOUNT_KEY` has the damaged value `{\"private_key\":\"FAKE-123`.",
+      "when": "A request with a token needs the sign-in check.",
+      "then": "The answer is 500. The answer and the log do not contain `FAKE-123`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T11",
+      "criterion": "YB1_AC4",
+      "given": "Manual check: the public Firebase values are set, but the key is not set.",
+      "when": "A person runs `npm run build` and `npm test`.",
+      "then": "Both pass.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T12",
+      "criterion": "YB1_AC5",
+      "given": "Manual check: the full diff of this PR.",
+      "when": "The reviewer searches for `private_key` and for values in `.env.example`.",
+      "then": "There are only empty or clearly fake values. Git can commit `.env.example`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T13",
+      "criterion": "YB1_AC6",
+      "given": "`u1` has a document only in `candidates`.",
+      "when": "`u1` calls `GET /api/me`.",
+      "then": "The answer is 200 with `uid` `u1` and `roles` `[\"candidate\"]`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T14",
+      "criterion": "YB1_AC6",
+      "given": "`u1` has a document only in `recruiters`. The document has a random id, as today.",
+      "when": "`u1` calls `GET /api/me`.",
+      "then": "`roles` is `[\"recruiter\"]`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T15",
+      "criterion": "YB1_AC6",
+      "given": "`u1` has a document in both collections.",
+      "when": "`u1` calls `GET /api/me`.",
+      "then": "`roles` is `[\"candidate\", \"recruiter\"]`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T16",
+      "criterion": "YB1_AC6",
+      "given": "`u1` has no profile, and `u2` has a recruiter profile.",
+      "when": "`u1` calls `GET /api/me`.",
+      "then": "The answer is 200, and `roles` is empty.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T17",
+      "criterion": "YB1_AC7",
+      "given": "The roles are `[\"recruiter\"]` or `[\"candidate\", \"recruiter\"]`.",
+      "when": "The page selects the home page.",
+      "then": "It is /recruiter.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T18",
+      "criterion": "YB1_AC7",
+      "given": "The roles are `[\"candidate\"]` or empty.",
+      "when": "The page selects the home page.",
+      "then": "It is /candidate.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T19",
+      "criterion": "YB1_AC7",
+      "given": "Manual check: one recruiter account for each of password, Google and GitHub.",
+      "when": "Each one logs in with the network tab open.",
+      "then": "Each one sees /recruiter. The login page does not call Firestore, and our backend gets no password.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T20",
+      "criterion": "YB1_AC7",
+      "given": "A signed-in user with the ID token `t1`.",
+      "when": "The page calls the backend through `callApi`.",
+      "then": "The request has the header `Authorization: Bearer t1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T21",
+      "criterion": "YB1_AC8",
+      "given": "Manual check: a recruiter is on /login, and the server is stopped.",
+      "when": "The recruiter logs in with a password, and then with Google.",
+      "then": "Each time, the page shows an error and stays open. After the server starts, a new try opens /recruiter.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T22",
+      "criterion": "YB1_AC9",
+      "given": "`u1` has no recruiter profile.",
+      "when": "`u1` sends the name `Asha` and the company `Acme`.",
+      "then": "The answer is 201 with `created` true. The document has exactly `auth_user_id`, `name` and `company`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T23",
+      "criterion": "YB1_AC9",
+      "given": "`u1` sends the name, the company and also `username` and `country`.",
+      "when": "The backend stores the profile.",
+      "then": "The document has no `username` and no `country`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T24",
+      "criterion": "YB1_AC9",
+      "given": "Manual check: a private browser window with the network tab open.",
+      "when": "A new recruiter registers with the form.",
+      "then": "The page opens /recruiter and does not call Firestore.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T25",
+      "criterion": "YB1_AC10",
+      "given": "A valid token, and a body without `company`.",
+      "when": "The request calls `POST /api/recruiters`.",
+      "then": "The answer is 400, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T26",
+      "criterion": "YB1_AC10",
+      "given": "A valid token, and a body without `name`.",
+      "when": "The request calls `POST /api/recruiters`.",
+      "then": "The answer is 400, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T27",
+      "criterion": "YB1_AC10",
+      "given": "The company is three spaces, or the number 5.",
+      "when": "The request calls `POST /api/recruiters` with a valid token.",
+      "then": "The answer is 400, and nothing is stored.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T28",
+      "criterion": "YB1_AC10",
+      "given": "The body is not JSON, or it is `null`.",
+      "when": "The request calls `POST /api/recruiters` with a valid token.",
+      "then": "The answer is 400, not 500.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T29",
+      "criterion": "YB1_AC10",
+      "given": "The body has a name and a company, but no `username`.",
+      "when": "The request calls `POST /api/recruiters` with a valid token.",
+      "then": "The answer is 201.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T30",
+      "criterion": "YB1_AC11",
+      "given": "The account has the display name `Asha Rao`.",
+      "when": "The page decides what to ask.",
+      "then": "It asks only for the company.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T31",
+      "criterion": "YB1_AC11",
+      "given": "The account has no display name, or one with only spaces.",
+      "when": "The page decides what to ask.",
+      "then": "It asks for the name and the company.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T32",
+      "criterion": "YB1_AC11",
+      "given": "Manual check: a Google account without a recruiter profile.",
+      "when": "The person selects `Register with Google`.",
+      "then": "The page asks for the company. Before the person sends it, `recruiters` has no document for the account.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T33",
+      "criterion": "YB1_AC12",
+      "given": "`u1` has no recruiter profile.",
+      "when": "`u1` sends two registrations at the same time.",
+      "then": "One answer is 201 and the other is 200. There is one document for `u1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T34",
+      "criterion": "YB1_AC12",
+      "given": "`u1` has an old recruiter profile with a random document id.",
+      "when": "`u1` registers again.",
+      "then": "The answer is 200. The backend creates no document `recruiters/u1`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T35",
+      "criterion": "YB1_AC13",
+      "given": "A person is signed in.",
+      "when": "The page selects the account for the registration.",
+      "then": "It uses the signed-in account. It does not call the function that creates an account.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T36",
+      "criterion": "YB1_AC13",
+      "given": "Manual check: a candidate without a recruiter profile is signed in.",
+      "when": "The candidate opens /register/recruiter and sends the details.",
+      "then": "The page shows the email of the account and no password field. Firebase shows no second account.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T37",
+      "criterion": "YB1_AC13",
+      "given": "Manual check: a person is signed in and sees the short form.",
+      "when": "The person selects `Use another account`.",
+      "then": "Firebase signs the person out. The page shows the full form.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T38",
+      "criterion": "YB1_AC14",
+      "given": "The recruiter profile of `u1` has the name `Asha` and the company `Acme`.",
+      "when": "`u1` sends the name `Ria` and the company `Other`.",
+      "then": "The answer is 200 with `created` false. The profile still has `Asha` and `Acme`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T39",
+      "criterion": "YB1_AC14",
+      "given": "Manual check: a recruiter with a profile is signed in.",
+      "when": "The recruiter opens /register/recruiter and tries each of the two buttons.",
+      "then": "The page shows the email and two buttons. `Go to my page` opens /recruiter. `Use another account` signs the person out and shows the full form.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T47",
+      "criterion": "YB1_AC14",
+      "given": "Manual check: a recruiter with a profile is not signed in.",
+      "when": "The recruiter selects `Register with Google` on /register/recruiter.",
+      "then": "The page opens /recruiter at once. It does not ask for the company and does not show the two buttons.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T40",
+      "criterion": "YB1_AC15",
+      "given": "The first try created an account, but the backend failed.",
+      "when": "The page selects the account for the second try.",
+      "then": "It uses the account of the first try. The function that creates an account ran one time in total.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T41",
+      "criterion": "YB1_AC15",
+      "given": "Manual check: the full form is filled in, and the server is stopped.",
+      "when": "The person sends the form, starts the server, and sends it again on the same page.",
+      "then": "The first try shows an error and keeps the name and the company. The second try opens /recruiter. Firebase shows one account.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T42",
+      "criterion": "YB1_AC16",
+      "given": "Firestore fails with the text `internal detail 42`.",
+      "when": "`u1` calls `POST /api/recruiters` with valid fields.",
+      "then": "The answer is 500 with a general `error`. It does not contain `internal detail 42`.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T43",
+      "criterion": "YB1_AC16",
+      "given": "The server does not answer, or answers 500 with HTML.",
+      "when": "The page calls the backend through `callApi`.",
+      "then": "`callApi` throws an `ApiError` with a clear message, not a JSON parse error.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T44",
+      "criterion": "YB1_AC17",
+      "given": "Nobody is signed in. Firebase reports `auth/email-already-in-use`, and the password is correct.",
+      "when": "The page selects the account for the registration.",
+      "then": "It signs in and uses the account that exists.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T45",
+      "criterion": "YB1_AC17",
+      "given": "Nobody is signed in. Firebase reports `auth/email-already-in-use`, and the password is wrong.",
+      "when": "The page selects the account for the registration.",
+      "then": "It gives no account. The message says that the email has an account and that the person must log in.",
+      "decision": "accepted"
+    },
+    {
+      "id": "YB1_T46",
+      "criterion": "YB1_AC17",
+      "given": "Nobody is signed in. Firebase reports `auth/weak-password`.",
+      "when": "The page selects the account for the registration.",
+      "then": "The page shows that error. It does not try to sign in.",
+      "decision": "accepted"
+    }
+  ],
+  "risks": [
+    "If the key is not on the host before the merge goes live, nobody can log in or register as a recruiter.",
+    "The key must belong to the same Firebase project as `NEXT_PUBLIC_FIREBASE_PROJECT_ID`. If not, the backend refuses each token with 401. The README must say this.",
+    "`firestore.rules` stays open until the last PR. Until then, a person can still write a recruiter profile directly and get the recruiter role. They can also add a second profile.",
+    "People who registered as a recruiter with Google or GitHub before this PR have no stored profile. Login opens /candidate for them, as today. They must register once more on /register/recruiter.",
+    "The recruiter page changes while it runs, because Firebase signs in a new account at once. The code must not open /recruiter or change the form in the middle of a registration.",
+    "`firebase-admin` is not installed yet, so its exact version and its Node version are not checked. The coder must check both, and then test `GET /api/me` with `npm start`.",
+    "No DOM test library is installed. A person must check the two pages by hand.",
+    "The PR is probably larger than the 435 lines of the slice: about 400 lines of code and 350 lines of tests. The developer chose one PR in BE_Q1."
+  ],
+  "parts": [
+    {
+      "id": "YB1_P1",
+      "title": "The whole picture",
+      "today": "The login page and the recruiter registration page read and write Firestore directly from the browser. No server code checks who the person is.",
+      "after": "Yntern gets a small backend in the same app. Login and recruiter registration ask this backend. All other pages stay as they are in this PR.",
+      "needs": [],
+      "questions": [],
+      "choices": [],
+      "rules": [
+        "YB1_AC1",
+        "YB1_AC2"
+      ]
+    },
+    {
+      "id": "YB1_P2",
+      "title": "How the backend knows who sends a request",
+      "today": "Firebase signs the person in, in the browser. The two server endpoints do not check this.",
+      "after": "After sign-in, Firebase gives the browser an ID token, which proves who the person is. The browser sends it with each request to the new endpoints. The backend checks it with `firebase-admin`, which needs a service account key. This key is a private file from Firebase.",
+      "needs": [
+        "YB1_P1"
+      ],
+      "questions": [
+        "YB1_Q1",
+        "YB1_S1"
+      ],
+      "choices": [
+        "YB1_C1",
+        "YB1_C2"
+      ],
+      "rules": [
+        "YB1_AC3",
+        "YB1_AC4",
+        "YB1_AC5",
+        "YB1_AC16"
+      ]
+    },
+    {
+      "id": "YB1_P3",
+      "title": "The roles and the login",
+      "today": "Login with a password searches for a recruiter profile and opens /recruiter or /candidate. Login with Google or GitHub always opens /candidate.",
+      "after": "The backend gives the roles of the account at `GET /api/me`. A role means that the account has a profile of that type. Each type of login uses this answer to select the page.",
+      "needs": [
+        "YB1_P2"
+      ],
+      "questions": [
+        "YB1_Q5"
+      ],
+      "choices": [
+        "YB1_C3"
+      ],
+      "rules": [
+        "YB1_AC6",
+        "YB1_AC7",
+        "YB1_AC8"
+      ]
+    },
+    {
+      "id": "YB1_P4",
+      "title": "A new recruiter registers",
+      "today": "The form creates an account and stores the profile from the browser. Google and GitHub open /recruiter but store no profile.",
+      "after": "The page sends the name and the company to `POST /api/recruiters`, and the backend stores the profile. With Google or GitHub, the page first asks for the company, and for the name if it is missing.",
+      "needs": [
+        "YB1_P2"
+      ],
+      "questions": [],
+      "choices": [
+        "YB1_C4",
+        "YB1_C5"
+      ],
+      "rules": [
+        "YB1_AC9",
+        "YB1_AC10",
+        "YB1_AC11"
+      ]
+    },
+    {
+      "id": "YB1_P5",
+      "title": "The person already has an account or a profile",
+      "today": "The page does not look at who is signed in. It always shows the full form and tries to create a new account.",
+      "after": "The page uses the signed-in account and creates no second one. The backend keeps the first recruiter profile and never adds a second one.",
+      "needs": [
+        "YB1_P3",
+        "YB1_P4"
+      ],
+      "questions": [
+        "YB1_Q2",
+        "YB1_Q3"
+      ],
+      "choices": [
+        "YB1_C6",
+        "YB1_C7"
+      ],
+      "rules": [
+        "YB1_AC13",
+        "YB1_AC14",
+        "YB1_AC12"
+      ]
+    },
+    {
+      "id": "YB1_P6",
+      "title": "When the registration stops in the middle",
+      "today": "If the account is created but the profile is not stored, a new try fails. Firebase says that the email is already in use.",
+      "after": "A new try on the same page uses the account that exists. The answer to the question says what happens if the person is no longer signed in.",
+      "needs": [
+        "YB1_P5"
+      ],
+      "questions": [
+        "YB1_Q4"
+      ],
+      "choices": [],
+      "rules": [
+        "YB1_AC15",
+        "YB1_AC17"
+      ]
+    }
+  ],
+  "choices": [
+    {
+      "id": "YB1_C1",
+      "topic": "When the backend reads the key",
+      "choice": "The backend reads the key at the first request that needs it, not when the code loads.",
+      "why": "`npm run build` loads the route files. With this choice, the build and the tests work without the key."
+    },
+    {
+      "id": "YB1_C2",
+      "topic": "Accounts that a person blocks in Firebase",
+      "choice": "The backend checks the signature and the end time of the token. It does not ask Firebase each time if the account is blocked.",
+      "why": "The extra check makes each request slower, and the app has no function to block an account. A blocked account can continue for up to one hour."
+    },
+    {
+      "id": "YB1_C3",
+      "topic": "Accounts with both roles or with no role",
+      "choice": "Login opens /recruiter for an account with both roles, and /candidate for an account with no role.",
+      "why": "Login with a password does exactly this today."
+    },
+    {
+      "id": "YB1_C4",
+      "topic": "Values with only spaces",
+      "choice": "The backend treats a name or a company with only spaces as empty. It stores all other values exactly as the person typed them.",
+      "why": "A profile with a blank company has no use. Stored values stay the same as today."
+    },
+    {
+      "id": "YB1_C5",
+      "topic": "Fields in the short form",
+      "choice": "The short form for a signed-in account does not show `username`, email, password or country. The full form keeps all its fields.",
+      "why": "Nothing stores `username` or country today, and the account already has its email and sign-in method."
+    },
+    {
+      "id": "YB1_C6",
+      "topic": "How the backend prevents a second profile",
+      "choice": "The backend first searches for the account id in `auth_user_id`. If there is no profile, it creates a document with the account id as the document id.",
+      "why": "Old profiles have random document ids, so the search is necessary. Firestore lets only one of two requests create the same document. No page reads the document id of a recruiter."
+    },
+    {
+      "id": "YB1_C7",
+      "topic": "Accounts that already have two recruiter profiles",
+      "choice": "The backend treats them as recruiters, adds no profile, and deletes nothing.",
+      "why": "The form of today cannot create two profiles for one account, so they are not likely. To delete data is a decision for a person."
+    }
+  ],
+  "qaLog": [
+    {
+      "topic": "YB1_Q1: What are the name and the format of the environment variable for the service account key?",
+      "resolution": "The name is `FIREBASE_SERVICE_ACCOUNT_KEY`. The value is the full text of the JSON file from Firebase. In `.env`, single quotes go around it."
+    },
+    {
+      "topic": "YB1_S1: Keep the downloaded key file out of git",
+      "resolution": "A separate small PR adds the line `*firebase-adminsdk*.json` to `.gitignore`. It is not part of this plan, and the split does not change."
+    },
+    {
+      "topic": "YB1_Q5: What does the login page do if the sign-in works, but the backend cannot give the roles?",
+      "resolution": "Show an error and stay on /login. The person can try again."
+    },
+    {
+      "topic": "YB1_Q2: What does a signed-in person without a recruiter profile see on /register/recruiter?",
+      "resolution": "The page shows the email of the account, the missing fields, and a button `Use another account` that signs the person out."
+    },
+    {
+      "topic": "YB1_Q3: What happens when a signed-in person who already has a recruiter profile opens /register/recruiter?",
+      "resolution": "Show a message with two buttons: one opens /recruiter, and one signs the person out to use another account. A person who registers again with Google, GitHub or the form still goes to /recruiter, as decided in BE_Q7."
+    },
+    {
+      "topic": "YB1_Q4: What happens when a person who is not signed in fills in the form with an email that already has an account?",
+      "resolution": "Sign in with the email and the password from the form, and continue with that account. If the password is wrong, show a message with a link to /login."
+    }
+  ],
+  "specEdits": [],
+  "status": "finalized",
+  "finalizedAt": "2027-01-01T11:10:32+00:00"
+}
