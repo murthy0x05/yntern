@@ -20,6 +20,25 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Environment variables
+
+Copy `.env.example` to `.env` and fill in the values. Git ignores `.env`.
+
+The backend needs a Firebase service account key in `FIREBASE_SERVICE_ACCOUNT_KEY`. Without it, nobody can log in or register as a recruiter.
+
+1. Open the [Firebase console](https://console.firebase.google.com) and select the project that `NEXT_PUBLIC_FIREBASE_PROJECT_ID` names. The key must be of the same project. If not, the backend refuses each login with 401.
+2. Open **Project settings** > **Service accounts** and select **Generate new private key**. Firebase downloads a JSON file.
+3. Put the full text of the file in `.env`, with single quotes around it:
+
+   ```bash
+   FIREBASE_SERVICE_ACCOUNT_KEY='<the full text of the JSON file>'
+   ```
+
+4. In Vercel, open **Settings** > **Environment Variables** and add the same variable. Paste the JSON text without the single quotes. Do this before you deploy.
+5. Delete the downloaded file. Never commit it or the key: the key gives full access to the Firebase project.
+
+`firebase-admin` stays on version 13. Version 14 loads an ES module with `require()`, which [fails on Vercel](https://github.com/firebase/firebase-admin-node/issues/3181).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
