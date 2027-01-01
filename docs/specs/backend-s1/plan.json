@@ -456,7 +456,8 @@
         "BE_R1",
         "BE_R3",
         "BE_R36"
-      ]
+      ],
+      "waived": "No automatic test. A person checks this rule by hand before the merge."
     },
     {
       "id": "YB1_AC2",
@@ -467,7 +468,8 @@
         "BE_R6",
         "BE_R7",
         "BE_R35"
-      ]
+      ],
+      "waived": "No automatic test. A person checks this rule by hand before the merge."
     },
     {
       "id": "YB1_AC3",
@@ -495,7 +497,8 @@
       "notAllowed": "A real key, or a part of one, in the code, the tests, the README or `.env.example`.",
       "requirements": [
         "BE_R60"
-      ]
+      ],
+      "waived": "No automatic test. A person checks this rule by hand before the merge."
     },
     {
       "id": "YB1_AC6",
@@ -525,7 +528,8 @@
       "requirements": [
         "BE_R10",
         "BE_R31"
-      ]
+      ],
+      "waived": "No automatic test. A person checks this rule by hand before the merge."
     },
     {
       "id": "YB1_AC9",
@@ -620,7 +624,8 @@
       "given": "Manual check: the code of this PR.",
       "when": "A person runs `npm run build` and reads the route files.",
       "then": "The build lists `/api/me` and `/api/recruiters`. The Firestore calls are only in `src/server`.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T2",
@@ -628,7 +633,8 @@
       "given": "Manual check: a private browser window.",
       "when": "A new candidate registers with the form.",
       "then": "The profile is in `candidates` with the same fields as before. The page opens /candidate.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T3",
@@ -636,7 +642,8 @@
       "given": "Manual check: the list of changed files of this PR.",
       "when": "The reviewer compares it with the slice.",
       "then": "Each code file is in the slice. `firestore.rules` is not in the list.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T4",
@@ -700,7 +707,8 @@
       "given": "Manual check: the public Firebase values are set, but the key is not set.",
       "when": "A person runs `npm run build` and `npm test`.",
       "then": "Both pass.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T12",
@@ -708,7 +716,8 @@
       "given": "Manual check: the full diff of this PR.",
       "when": "The reviewer searches for `private_key` and for values in `.env.example`.",
       "then": "There are only empty or clearly fake values. Git can commit `.env.example`.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T13",
@@ -764,7 +773,8 @@
       "given": "Manual check: one recruiter account for each of password, Google and GitHub.",
       "when": "Each one logs in with the network tab open.",
       "then": "Each one sees /recruiter. The login page does not call Firestore, and our backend gets no password.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T20",
@@ -780,7 +790,8 @@
       "given": "Manual check: a recruiter is on /login, and the server is stopped.",
       "when": "The recruiter logs in with a password, and then with Google.",
       "then": "Each time, the page shows an error and stays open. After the server starts, a new try opens /recruiter.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T22",
@@ -804,7 +815,8 @@
       "given": "Manual check: a private browser window with the network tab open.",
       "when": "A new recruiter registers with the form.",
       "then": "The page opens /recruiter and does not call Firestore.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T25",
@@ -868,7 +880,8 @@
       "given": "Manual check: a Google account without a recruiter profile.",
       "when": "The person selects `Register with Google`.",
       "then": "The page asks for the company. Before the person sends it, `recruiters` has no document for the account.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T33",
@@ -900,7 +913,8 @@
       "given": "Manual check: a candidate without a recruiter profile is signed in.",
       "when": "The candidate opens /register/recruiter and sends the details.",
       "then": "The page shows the email of the account and no password field. Firebase shows no second account.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T37",
@@ -908,7 +922,8 @@
       "given": "Manual check: a person is signed in and sees the short form.",
       "when": "The person selects `Use another account`.",
       "then": "Firebase signs the person out. The page shows the full form.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T38",
@@ -924,7 +939,8 @@
       "given": "Manual check: a recruiter with a profile is signed in.",
       "when": "The recruiter opens /register/recruiter and tries each of the two buttons.",
       "then": "The page shows the email and two buttons. `Go to my page` opens /recruiter. `Use another account` signs the person out and shows the full form.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T47",
@@ -932,7 +948,8 @@
       "given": "Manual check: a recruiter with a profile is not signed in.",
       "when": "The recruiter selects `Register with Google` on /register/recruiter.",
       "then": "The page opens /recruiter at once. It does not ask for the company and does not show the two buttons.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T40",
@@ -948,7 +965,8 @@
       "given": "Manual check: the full form is filled in, and the server is stopped.",
       "when": "The person sends the form, starts the server, and sends it again on the same page.",
       "then": "The first try shows an error and keeps the name and the company. The second try opens /recruiter. Firebase shows one account.",
-      "decision": "accepted"
+      "decision": "rejected",
+      "reason": "No automatic test. A person checks this by hand before the merge."
     },
     {
       "id": "YB1_T42",
@@ -1186,9 +1204,13 @@
     {
       "topic": "YB1_Q4: What happens when a person who is not signed in fills in the form with an email that already has an account?",
       "resolution": "Sign in with the email and the password from the form, and continue with that account. If the password is wrong, show a message with a link to /login."
+    },
+    {
+      "topic": "Test cases that a person checks by hand",
+      "resolution": "The developer agreed: the 14 cases that start with \"Manual check\" get no automatic test. They have the mark `rejected` because the script knows no other mark. A person still checks each one before the merge."
     }
   ],
   "specEdits": [],
-  "status": "finalized",
-  "finalizedAt": "2027-01-01T11:10:32+00:00"
+  "finalizedAt": "2027-01-01T11:16:30+00:00",
+  "status": "finalized"
 }
